@@ -4,32 +4,81 @@ import { useState } from 'react';
 import ContactItem from './ContactItem';
 import ContactSearch from './ContactSearch';
 import { useThemeColors } from '@/src/hooks/useThemeColors';
-const mockContacts = [
-  { id: '1', name: 'John Doe', lastMessage: 'Hey, what’s up?', time: '10:30 AM' },
-  { id: '2', name: 'Jane Smith', lastMessage: 'See you later', time: '9:15 AM' },
+import { useQuery } from '@tanstack/react-query';
+import { FriendsService } from '@/src/services/friends.service';
+
+// 🧠 simple mock messages generator
+const mockMessages = [
+  'Hey, how are you?',
+  'Let’s catch up later',
+  'What’s up?',
+  'Are you free today?',
+  'Check this out!',
 ];
+
+function getRandomMessage() {
+  return mockMessages[Math.floor(Math.random() * mockMessages.length)];
+}
 
 export default function ContactList() {
   const [search, setSearch] = useState('');
   const colors = useThemeColors();
 
-  const filtered = mockContacts.filter((c) =>
-    c.name.toLowerCase().includes(search.toLowerCase())
+  const {
+    data: friends = [],
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: ['friends'],
+    queryFn: FriendsService.getFriends,
+  });
+
+  const enrichedFriends = friends.map((f: any) => ({
+    ...f,
+    lastMessage: getRandomMessage(),
+    time: 'Now',
+  }));
+
+  const filtered = enrichedFriends.filter((f: any) =>
+    f.name?.toLowerCase().includes(search.toLowerCase())
   );
 
   return (
     <div
-      style={{ borderRight: `1px solid ${colors.borderChat}`, backgroundColor: colors.backgroundAlt }}
+      style={{
+        borderRight: `1px solid ${colors.borderChat}`,
+        backgroundColor: colors.backgroundAlt,
+      }}
       className="h-full flex flex-col"
     >
       <ContactSearch value={search} onChange={setSearch} />
 
+      {isLoading && (
+        <p className="text-sm text-center py-4" style={{ color: colors.textMuted }}>
+          Loading friends...
+        </p>
+      )}
+
+      {error && (
+        <p className="text-sm text-center py-4 text-red-500">
+          Failed to load friends
+        </p>
+      )}
+
+      {!isLoading && friends.length === 0 && (
+        <p className="text-sm text-center py-4" style={{ color: colors.textMuted }}>
+          No friends yet
+        </p>
+      )}
+
       <div className="flex-1 overflow-y-auto">
-        {filtered.map((contact) => (
+        {filtered.map((friend: any) => (
           <ContactItem
-            key={contact.id}
-            {...contact}
-            onClick={() => console.log('Open chat', contact.id)}
+            key={friend.id}
+            id={friend.id}
+            name={friend.name}
+            lastMessage={friend.lastMessage}
+            time={friend.time}
           />
         ))}
       </div>

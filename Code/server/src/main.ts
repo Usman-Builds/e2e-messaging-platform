@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { ReqResLoggerInterceptor } from './common/interceptors/logger.interceptor';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -10,7 +11,7 @@ async function bootstrap() {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   });
-
+  app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ReqResLoggerInterceptor());
   app.useGlobalPipes(
     new ValidationPipe({

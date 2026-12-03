@@ -7,34 +7,74 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/* =========================
+   USER MODEL
+========================= */
 model User {
-  //User-Related Fields
   id           Int     @id @default(autoincrement())
   name         String
   username     String? @unique
   email        String  @unique
-  avatar String? // URL to profile image (Google avatar or uploaded image)
+  avatar       String?
   bio          String?
 
-  //User-Permissions Related Fields
   darkMode     Boolean @default(false)
   readReciepts Boolean @default(true)
   onlineStatus Boolean @default(true)
   groupAdd     Boolean @default(true)
 
-  //usernameCheck
-  isUsername   Boolean      @default(false)
-  // Authentication-related fields
-  password     String? // Nullable for Google users
-  googleId     String?      @unique // Store Google account ID if authenticated via Google
-  provider     AuthProvider @default(LOCAL) // Tracks login method: LOCAL or GOOGLE
-  refreshToken String? // Store latest JWT refresh token if applicable
+  isUsername   Boolean @default(false)
+
+  password     String?
+  googleId     String? @unique
+  provider     AuthProvider @default(LOCAL)
+  refreshToken String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  /* =========================
+     FRIEND SYSTEM RELATIONS
+  ========================= */
+
+  sentFriendRequests     FriendRequest[] @relation("SentRequests")
+  receivedFriendRequests FriendRequest[] @relation("ReceivedRequests")
 }
 
+/* =========================
+   FRIEND REQUEST MODEL
+   (core of friendship system)
+========================= */
+model FriendRequest {
+  id          Int           @id @default(autoincrement())
+
+  senderId    Int
+  receiverId  Int
+
+  sender      User @relation("SentRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver    User @relation("ReceivedRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  status      FriendStatus @default(PENDING)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([senderId, receiverId]) // prevents duplicate requests
+  @@index([receiverId])
+  @@index([senderId])
+}
+
+/* =========================
+   ENUMS
+========================= */
 enum AuthProvider {
   LOCAL
   GOOGLE
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  BLOCKED
 }

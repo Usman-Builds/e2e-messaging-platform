@@ -5,30 +5,42 @@ import Link from 'next/link';
 import Avatar from '../../ui/Avatar';
 
 type Props = {
-  id: string; // add id to props
+  id: string | number;
   name: string;
-  lastMessage: string;
-  time: string;
+  lastMessage?: string;
+  time?: string;
   avatar?: string;
 };
 
-export default function ContactItem({ id, name, lastMessage, time, avatar }: Props) {
+export default function ContactItem({
+  id,
+  name,
+  lastMessage = 'Start chatting...',
+  time = '',
+  avatar,
+}: Props) {
   const colors = useThemeColors();
 
   return (
-    <Link href={`/chats/${id}`} passHref>
-      <div
-        style={{ backgroundColor: 'transparent' }}
-        className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:brightness-95 transition"
-      >
+    <Link href={`/chats/${id}`}>
+      <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:brightness-95 transition">
         <Avatar name={name} src={avatar} />
 
         <div className="flex-1 min-w-0">
-          <p style={{ color: colors.text }} className="font-medium truncate">{name}</p>
-          <p style={{ color: colors.textMuted }} className="text-sm truncate">{lastMessage}</p>
+          <p className="font-medium truncate" style={{ color: colors.text }}>
+            {name}
+          </p>
+
+          <p className="text-sm truncate" style={{ color: colors.textMuted }}>
+            {lastMessage}
+          </p>
         </div>
 
-        <span style={{ color: colors.textMuted }} className="text-xs">{time}</span>
+        {time && (
+          <span className="text-xs" style={{ color: colors.textMuted }}>
+            {time}
+          </span>
+        )}
       </div>
     </Link>
   );
