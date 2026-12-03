@@ -4,28 +4,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Privy", intended as an end-to-end encrypted messaging platform. Auth, profile/settings and the friend system are backed by the API. Messaging and calls are still UI mocks (`MessageList` and the sidebar's last-message previews use hardcoded data), and there is no encryption or real-time transport yet.
+"Privy", an end-to-end encrypted messaging platform: contacts, direct and group chat, encrypted media, one-to-one WebRTC calls, status stories, notifications and 2FA.
 
-Two independent npm packages with no root `package.json`: `Code/client` (Next.js 16 App Router, React 19, Tailwind 4, TanStack Query) and `Code/server` (NestJS 11, Prisma 6, PostgreSQL). Run commands from inside the relevant package. `Documents/` holds feature and endpoint specs as `.docx`.
+Two independent npm packages with no root `package.json`: `Code/client` (Next.js 16 App Router, React 19, Tailwind 4, TanStack Query) and `Code/server` (NestJS 11, Prisma 6, PostgreSQL, Socket.IO). Run commands from inside the relevant package. `Documents/` holds the specs as `.docx`; `docs/PLAN.md` records departures from them and known limits.
 
 ## Commands
 
 ### Server (`Code/server`)
 
 ```bash
-npm run start:dev                      # watch mode
+npm run start:dev                      # watch mode, http://localhost:4000
 npm run build                          # nest build -> dist/
 npm run lint                           # eslint with --fix (modifies files)
-npm run format                         # prettier
 npm test                               # unit tests (src/**/*.spec.ts)
-npx jest app.controller                # single test file (path pattern)
+npm run test:e2e                       # API tests (test/*.e2e-spec.ts)
+npx jest totp                          # single test file (path pattern)
 npx jest -t "should return"            # single test by name
-npm run test:e2e                       # test/*.e2e-spec.ts
+docker compose up -d                   # PostgreSQL on 127.0.0.1:55432
 npx prisma migrate dev --name <name>   # create and apply a migration
 npx prisma generate                    # regenerate client after schema edits
 ```
 
-Neither test suite currently passes: `app.controller.spec.ts` expects a stale greeting, and the e2e suite cannot resolve the `src/...` imports used in the controllers because `test/jest-e2e.json` (like the unit config in `package.json`) has no `moduleNameMapper`.
+The e2e suite deletes data, so it ignores `DATABASE_URL`: it uses `TEST_DATABASE_URL`, defaulting to the compose database in schema `e2e` (`test/env.ts`).
 
 ### Client (`Code/client`)
 
@@ -33,36 +33,43 @@ Neither test suite currently passes: `app.controller.spec.ts` expects a stale gr
 npm run dev        # http://localhost:3000
 npm run build
 npm run lint
-npx tsc --noEmit   # type check
+npm run typecheck
+npm test           # encryption tests (node --test)
 ```
-
-The client has no test setup.
 
 ## Environment
 
-- The client runs on port 3000 and calls the API at `NEXT_PUBLIC_API_URL` (`http://localhost:4000`, in `Code/client/.env`).
-- The server reads `.env.${NODE_ENV || 'development'}` through `ConfigModule`. `DATABASE_URL` and `PORT=4000` live in the plain `.env`, which Prisma loads; `.env.development` sets `PORT=3000`, so the API's port depends on `.env` taking precedence.
-- `src/config/validation.ts` (Joi) only checks the core variables. Google OAuth also needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` and `FRONTEND_URL`.
-- The CORS origin is hardcoded to `http://localhost:3000` in `main.ts`.
-- `JWT_EXPIRES_IN` is passed through `Number()` in `auth.module.ts`, so only a number of seconds takes effect; values like `1d` fall back to 86400.
+- See `.env.example` in each package. Optional integrations (Google, VAPID, SMTP, Twilio, TURN) stay off while their variables are empty.
+- Prisma loads the server's `.env`; `ConfigModule` loads `.env.${NODE_ENV || 'development'}`. Where both set a variable such as `PORT`, `.env` wins.
+- `src/config/validation.ts` (Joi) only checks the core variables.
+- `FRONTEND_URL` is the CORS origin for HTTP and sockets.
+
+## Encryption model (spans both packages)
+
+The server never holds a plaintext message, file or private key.
+
+- Each user has an ECDH P-256 identity. The private key is backed up on the server encrypted with a passphrase (PBKDF2), and kept unlocked as a non-extractable key in IndexedDB.
+- Each conversation has random AES-256-GCM keys, versioned, wrapped separately per member (`client/src/lib/crypto.ts`, `lib/chatKeys.ts`). A membership change or identity reset sets `needsRekey`; the next sender publishes a new version. A send with a stale version gets 409.
+- AAD context strings bind ciphertext to its chat, key version or recipient. Changing one breaks decryption of existing data.
+- Files are encrypted with one-off keys that travel inside the encrypted message content.
+- Anything that needs plaintext (message search, previews) must run in the client.
 
 ## Server architecture
 
-- Feature modules live in `src/modules/{auth,user,friend}`, each with controller, service and `dto/`. `PrismaModule` is global and `PrismaService` extends `PrismaClient`.
-- `main.ts` applies globally: a `ValidationPipe` with `whitelist` and `forbidNonWhitelisted` (every accepted body field needs a class-validator decorator on its DTO), `HttpExceptionFilter` (error shape `{ statusCode, message, error }`), and a logger interceptor that prints full request bodies and responses.
-- Protected controllers use `JwtAuthGuard`; `req.user` is `{ id, email }` from `JwtStrategy`. User IDs are integers.
-- Auth is access-token only (the `refreshToken` column is unused). Local register/login return `{ accessToken, user }`; Google OAuth redirects to `${FRONTEND_URL}/auth-success?token=...`.
-- Friendship has no table of its own: it is a `FriendRequest` row with status `ACCEPTED`, in either direction. Queries must check both `senderId` and `receiverId`. The unique constraint on `(senderId, receiverId)` means a rejected request blocks re-sending in the same direction.
-- `getFriends`, `UserService.update` and `setUsername` return whole `User` rows, including the password hash. Use an explicit `select` (as `getMe` does) for anything returned to clients.
-- `generated/prisma` is leftover output; code imports from `@prisma/client`.
+- Feature modules live in `src/modules/*`. `access` holds shared permission checks and the user view that applies privacy settings; return users through it, never as raw rows.
+- `app.setup.ts` configures CORS, the `ValidationPipe` (`whitelist` + `forbidNonWhitelisted`: every body field needs a class-validator decorator) and the error filter (`{ statusCode, message, error }`). Tests share it with `main.ts`.
+- Auth is a JWT carrying a session id; logout and password change revoke sessions. `req.user` comes from `JwtStrategy`; user IDs are integers.
+- `realtime` has `RealtimeService` (emitting, usable by any module) and `RealtimeGateway` (inbound socket events).
+- `scheduler` is an in-process tick for scheduled and expiring messages, stories, missed calls and orphaned uploads.
+- Friendship has no table of its own: it is a `FriendRequest` with status `ACCEPTED`, in either direction.
 - The schema field is spelled `readReciepts`, and the client depends on that name.
+- `generated/prisma` is leftover output; code imports from `@prisma/client`.
 
 ## Client architecture
 
-- All source is under `src/`, and the `@/*` alias maps to the package root, so imports read `@/src/...`.
-- API calls go through three layers: `endpoints/endpoints.ts` (URLs) → `services/*.service.ts` → components. `endpoints/api.ts` is the axios instance that attaches the bearer token from `localStorage.access_token`. Its 401 handler only logs a warning.
-- Server state uses TanStack Query, with keys such as `['friends']` and `['friend-requests']`; invalidate them after mutations. The active `QueryClient` is the one created in `app/providers.tsx` (`lib/queryClient.ts` is not wired in).
-- Auth state does not use TanStack Query: `hooks/useAuth.ts` fetches `/users/me` on each mount. `AuthGuard` (applied in `app/(app)/layout.tsx`) redirects to `/login`, or to `/username` while `isUsername` is false. `PublicGuard` is the inverse for signed-out pages.
-- `app/(app)/` is the authenticated shell (header and nav). Each section (chats, calls, profile, settings) has its own sidebar layout under `components/<section>/`.
-- Theming uses `next-themes` (class strategy, dark by default). Components mostly take colors from `useThemeColors()` (palettes in `styles/theme.ts`) as inline styles, with Tailwind for layout.
-- Avatars upload directly from the browser to Cloudinary using an unsigned preset (`utils/cloudinary.ts`). New remote image hosts must be added to `next.config.ts`.
+- All source is under `src/`, and the `@/*` alias maps to the package root, so imports read `@/src/...`. Files reached by `node --test` use relative imports with extensions.
+- API calls go `endpoints/endpoints.ts` → `services/*.service.ts` → components. `endpoints/api.ts` attaches the token and sends a 401 back to `/login`.
+- `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until the private key is unlocked; `useSession()`) → `RealtimeProvider` (socket; turns events into query invalidations) → `CallProvider` (WebRTC; signalling is encrypted with the chat key).
+- Server state is TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
+- Style new UI with the theme colors and component classes in `app/globals.css` (`bg-panel`, `text-muted`, `.field`, `.btn`). A few older components still use `useThemeColors()` with `styles/theme.ts`.
+- Profile and group pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

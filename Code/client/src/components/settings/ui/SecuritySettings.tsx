@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
+import { setToken } from "@/src/endpoints/api";
 import { forgetIdentity } from "@/src/lib/keystore";
 import { AuthService } from "@/src/services/auth.service";
 import { UserService } from "@/src/services/user.service";
@@ -168,7 +169,9 @@ function Danger() {
     try {
       await UserService.remove();
       await forgetIdentity(me.id);
-      await AuthService.logout();
+      // the session went with the account, so there is nothing to revoke
+      setToken(null);
+      window.location.assign("/login");
     } catch (err) {
       toast.error(errorMessage(err));
     }
