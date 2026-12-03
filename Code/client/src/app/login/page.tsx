@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { ChangeEvent, FormEvent, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Irish_Grover } from "next/font/google";
 import { FcGoogle } from "react-icons/fc";
 import { AuthService } from "@/src/services/auth.service";
 import PublicPageGuard from "@/src/components/guards/PublicGuard";
 import { notify } from "@/src/utils/toast";
+import TwoFactorForm from "@/src/components/auth/TwoFactorForm";
+import { errorMessage } from "@/src/endpoints/api";
 
 const irishGrover = Irish_Grover({
   subsets: ["latin"],
@@ -15,38 +16,34 @@ const irishGrover = Irish_Grover({
 });
 
 export default function LoginPage() {
-  const router = useRouter();
-
   const [form, setForm] = useState({
     email: "",
     password: "",
   });
 
   const [loading, setLoading] = useState(false);
+  const [challenge, setChallenge] = useState<string>();
+  // a full load starts with an empty cache for the new session
+  const enter = () => window.location.assign("/chats");
 
-  const handleChange = (e) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     setForm({
       ...form,
       [e.target.name]: e.target.value,
     });
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
       const res = await AuthService.login(form);
 
-      notify.success("Welcome back!");
-
-      if (!res.user.isUsername) {
-        router.push("/username");
-      } else {
-        router.push("/chats");
-      }
+      if (res.twoFactorRequired) setChallenge(res.challengeToken);
+      else enter();
     } catch (err) {
-      notify.error("Invalid Credentials");
+      notify.error(errorMessage(err, "Invalid credentials"));
     } finally {
       setLoading(false);
     }
@@ -55,6 +52,10 @@ export default function LoginPage() {
   const handleGoogle = () => {
     AuthService.googleLogin();
   };
+
+  if (challenge) {
+    return <TwoFactorForm challenge={challenge} onDone={enter} />;
+  }
 
   return (
     <PublicPageGuard>
@@ -108,7 +109,7 @@ export default function LoginPage() {
           </button>
 
           <p className="text-white/70 text-sm text-center mt-2">
-            Don't have an account?{" "}
+            Don&apos;t have an account?{" "}
             <Link
               href="/register"
               className="text-emerald-500 hover:text-emerald-400 font-semibold"

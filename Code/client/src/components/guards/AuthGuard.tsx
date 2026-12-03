@@ -1,45 +1,28 @@
-'use client';
+"use client";
 
-import { useEffect } from "react";
+import { ReactNode, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/hooks/useAuth";
+import Loading from "../ui/Loading";
 
 export default function AuthGuard({
   children,
-  requireAuth = true,
   requireUsername = false,
+}: {
+  children: ReactNode;
+  requireUsername?: boolean;
 }) {
   const router = useRouter();
   const { user, loading } = useAuth();
+  const needsUsername = requireUsername && !!user && !user.isUsername;
 
   useEffect(() => {
     if (loading) return;
+    if (!user) router.replace("/login");
+    else if (needsUsername) router.replace("/username");
+  }, [user, loading, needsUsername, router]);
 
-    // 🔒 Not logged in
-    if (requireAuth && !user) {
-      router.replace("/login");
-      return;
-    }
-
-    // 🚧 Username not set
-    if (requireUsername && user && !user.isUsername) {
-      router.replace("/username");
-      return;
-    }
-  }, [user, loading]);
-
-  // ⏳ Prevent flicker
-  if (loading) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center text-white bg-black">
-        Loading...
-      </div>
-    );
-  }
-
-  // 🚫 Block rendering while redirecting
-  if (requireAuth && !user) return null;
-  if (requireUsername && user && !user.isUsername) return null;
-
+  if (loading) return <Loading />;
+  if (!user || needsUsername) return null;
   return children;
 }

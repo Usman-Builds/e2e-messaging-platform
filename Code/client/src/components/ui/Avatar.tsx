@@ -1,49 +1,48 @@
-'use client';
+import Image from "next/image";
 
-import { useThemeColors } from '@/src/hooks/useThemeColors';
-import Image from 'next/image';
-type AvatarProps = {
-  src?: string;
+const sizes = { sm: 32, md: 40, lg: 56, xl: 96 };
+
+export default function Avatar({
+  src,
+  name,
+  size = "md",
+  online,
+}: {
+  src?: string | null;
   name: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
-};
-
-export default function Avatar({ src, name, size = 'md' }: AvatarProps) {
-  const colors = useThemeColors();
-
-  const sizes = {
-    sm: 32,
-    md: 40,
-    lg: 56,
-    xl: 96, // 🔥 real profile size
-  };
-
+  size?: keyof typeof sizes;
+  online?: boolean;
+}) {
   const dimension = sizes[size];
-
-  if (!src) {
-    return (
-      <div
-        className="flex items-center justify-center rounded-full font-semibold select-none"
-        style={{
-          width: dimension,
-          height: dimension,
-          backgroundColor: colors.primary,
-          color: colors.text,
-          fontSize: dimension / 2.5,
-        }}
-      >
-        {name.charAt(0).toUpperCase()}
-      </div>
-    );
-  }
-
   return (
-    <Image
-      src={src}
-      alt={name}
-      width={dimension}
-      height={dimension}
-      className="rounded-full object-cover"
-    />
+    <div
+      className="relative shrink-0"
+      style={{ width: dimension, height: dimension }}
+    >
+      {src ? (
+        <Image
+          src={src}
+          alt={name}
+          width={dimension}
+          height={dimension}
+          // avatars can come from any https host
+          unoptimized
+          className="h-full w-full rounded-full object-cover"
+        />
+      ) : (
+        <div
+          className="flex h-full w-full select-none items-center justify-center rounded-full bg-accent font-semibold text-white"
+          style={{ fontSize: dimension / 2.5 }}
+        >
+          {name.charAt(0).toUpperCase()}
+        </div>
+      )}
+      {online && (
+        <span
+          title="online"
+          className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-panel bg-green-400"
+        />
+      )}
+    </div>
   );
 }

@@ -1,41 +1,34 @@
-// src/services/user.service.ts
-
 import apiClient from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
+import type { Me } from "../types/api";
 
 export const UserService = {
-  // 👤 Get current user
-  getMe: async () => {
-    const res = await apiClient.get(ENDPOINTS.USERS.ME);
-    return res.data;
-  },
+  getMe: async (): Promise<Me> =>
+    (await apiClient.get(ENDPOINTS.USERS.ME)).data,
 
-  // ✏️ Update profile/settings
-  update: async (data) => {
-    const res = await apiClient.patch(ENDPOINTS.USERS.UPDATE, data);
-    return res.data;
-  },
+  update: async (data: Partial<Me> & { status?: string }): Promise<Me> =>
+    (await apiClient.put(ENDPOINTS.USERS.ME, data)).data,
 
-  // 🧪 Check username availability
-  checkUsername: async (username) => {
-    const res = await apiClient.get(
-      `${ENDPOINTS.USERS.CHECK_USERNAME}?username=${username}`
-    );
-    return res.data;
-  },
+  settings: async (
+    section: "profile" | "theme" | "notifications" | "privacy",
+    data: Partial<Me>,
+  ): Promise<Me> =>
+    (await apiClient.put(ENDPOINTS.SETTINGS(section), data)).data,
 
-  // 👤 Set username
-  setUsername: async (username) => {
-    const res = await apiClient.post(
-      ENDPOINTS.USERS.SET_USERNAME,
-      { username }
-    );
-    return res.data;
-  },
+  changePassword: async (data: {
+    currentPassword?: string;
+    newPassword: string;
+  }) => (await apiClient.put(ENDPOINTS.USERS.PASSWORD, data)).data,
 
-  // 🗑️ Delete account
-  remove: async () => {
-    const res = await apiClient.delete(ENDPOINTS.USERS.DELETE);
-    return res.data;
-  },
+  checkUsername: async (username: string): Promise<{ available: boolean }> =>
+    (
+      await apiClient.get(ENDPOINTS.USERS.CHECK_USERNAME, {
+        params: { username },
+      })
+    ).data,
+
+  setUsername: async (username: string): Promise<Me> =>
+    (await apiClient.post(ENDPOINTS.USERS.SET_USERNAME, { username })).data,
+
+  remove: async () => (await apiClient.delete(ENDPOINTS.USERS.DELETE)).data,
 };

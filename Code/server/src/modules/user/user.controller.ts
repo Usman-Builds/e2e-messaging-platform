@@ -3,49 +3,74 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Patch,
   Post,
+  Put,
   Query,
-  Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserService } from './user.service';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { SetUsernameDto } from './dto/set-username.dto';
+import {
+  ChangePasswordDto,
+  SettingsDto,
+  UpdateUserDto,
+} from './dto/update-user.dto';
+import { UserService } from './user.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly users: UserService) {}
 
-  // 👤 GET /users/me
   @Get('me')
-  getMe(@Req() req) {
-    return this.userService.getMe(req.user.id);
+  getMe(@CurrentUser() user: AuthUser) {
+    return this.users.getMe(user.id);
   }
 
-  // ✏️ PATCH /users
+  @Put('me')
+  put(@CurrentUser() user: AuthUser, @Body() dto: UpdateUserDto) {
+    return this.users.update(user.id, { ...dto });
+  }
+
   @Patch()
-  update(@Req() req, @Body() dto: UpdateUserDto) {
-    return this.userService.update(req.user.id, dto);
+  patch(@CurrentUser() user: AuthUser, @Body() dto: UpdateUserDto) {
+    return this.users.update(user.id, { ...dto });
   }
 
-  // 🧪 GET /users/check-username?username=abc
+  @Put('me/password')
+  @UseGuards(RateLimitGuard)
+  password(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.users.changePassword(user, dto);
+  }
+
+  @Put('me/settings')
+  settings(@CurrentUser() user: AuthUser, @Body() dto: SettingsDto) {
+    return this.users.update(user.id, { ...dto });
+  }
+
+  @Get('online')
+  online(@CurrentUser() user: AuthUser) {
+    return this.users.onlineContacts(user.id);
+  }
+
   @Get('check-username')
   checkUsername(@Query('username') username: string) {
-    return this.userService.isUsernameAvailable(username);
+    return this.users.isUsernameAvailable(username);
   }
 
-  // 👤 POST /users/username
   @Post('username')
-  setUsername(@Req() req, @Body() dto: SetUsernameDto) {
-    return this.userService.setUsername(req.user.id, dto.username);
+  @HttpCode(200)
+  setUsername(@CurrentUser() user: AuthUser, @Body() dto: SetUsernameDto) {
+    return this.users.setUsername(user.id, dto.username);
   }
 
-  // 🗑️ DELETE /users
   @Delete()
-  remove(@Req() req) {
-    return this.userService.remove(req.user.id);
+  remove(@CurrentUser() user: AuthUser) {
+    return this.users.remove(user.id);
   }
 }

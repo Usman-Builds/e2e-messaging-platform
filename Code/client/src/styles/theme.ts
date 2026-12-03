@@ -28,7 +28,7 @@ export const darkColors = {
   backgroundAlt: '#1f2937',
 
   // Chat bubbles
-  chatIncoming: '#1f2937',
+  chatIncoming: '#374151',
   chatOutgoing: '#065f46',
 
   // Text

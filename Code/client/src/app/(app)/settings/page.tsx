@@ -1,25 +1,13 @@
-'use client';
-
-import { FaCog } from 'react-icons/fa';
-import { useThemeColors } from '@/src/hooks/useThemeColors';
+import NotificationSettings from "@/src/components/settings/ui/NotificationSettings";
+import SecuritySettings from "@/src/components/settings/ui/SecuritySettings";
 
 export default function SettingsPage() {
-  const colors = useThemeColors();
-
   return (
-    <div
-      style={{ backgroundColor: colors.backgroundAlt }}
-      className="flex flex-1 flex-col items-center justify-center text-center gap-3"
-    >
-      <FaCog size={72} color={colors.textMuted} />
-
-      <h2 className="text-lg font-medium" style={{ color: colors.text }}>
-        Settings
-      </h2>
-
-      <p className="text-sm text-text-muted max-w-xs">
-        Manage your preferences and privacy
-      </p>
+    <div className="flex-1 overflow-y-auto bg-panel">
+      <div className="mx-auto flex max-w-xl flex-col gap-4 p-6">
+        <NotificationSettings />
+        <SecuritySettings />
+      </div>
     </div>
   );
 }

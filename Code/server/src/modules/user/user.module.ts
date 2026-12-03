@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
-import { UserService } from './user.service';
+import { ChatsModule } from '../chats/chats.module';
+import { MediaModule } from '../media/media.module';
 import { UserController } from './user.controller';
-import { PrismaModule } from '../../prisma/prisma.module';
+import { UserService } from './user.service';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [ChatsModule, MediaModule],
   controllers: [UserController],
   providers: [UserService],
+  exports: [UserService],
 })
 export class UserModule {}

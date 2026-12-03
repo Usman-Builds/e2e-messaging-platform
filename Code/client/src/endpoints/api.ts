@@ -1,33 +1,47 @@
-// src/endpoints/client/api.ts
-
 import axios from "axios";
 
-const apiClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL,
-  timeout: 30000,
-});
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
-// Attach token automatically
+export const getToken = () =>
+  typeof window === "undefined" ? null : localStorage.getItem("access_token");
+
+export function setToken(token: string | null) {
+  if (token) localStorage.setItem("access_token", token);
+  else localStorage.removeItem("access_token");
+}
+
+const apiClient = axios.create({ baseURL: API_URL, timeout: 30000 });
+
 apiClient.interceptors.request.use((config) => {
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-  }
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
-// Optional: handle 401 globally
 apiClient.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
-      // e.g. logout or redirect
-      console.warn("Unauthorized - redirecting...");
+    // An expired or revoked session sends the user back to sign in.
+    if (err.response?.status === 401 && getToken()) {
+      const url: string = err.config?.url ?? "";
+      if (!url.startsWith("/auth/")) {
+        setToken(null);
+        window.location.assign("/login");
+      }
     }
     return Promise.reject(err);
-  }
+  },
 );
+
+/** The server's error message, or `fallback`. */
+export function errorMessage(err: unknown, fallback = "Something went wrong") {
+  if (axios.isAxiosError(err)) {
+    const message = err.response?.data?.message;
+    if (Array.isArray(message)) return message.join(", ");
+    if (typeof message === "string") return message;
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 export default apiClient;

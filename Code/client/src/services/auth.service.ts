@@ -1,43 +1,46 @@
-// src/services/auth.service.ts
-
-import apiClient from "../endpoints/api";
+import apiClient, { API_URL, setToken } from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
+import type { AuthResult } from "../types/api";
+
+function remember(result: AuthResult) {
+  if (!result.twoFactorRequired) setToken(result.accessToken);
+  return result;
+}
 
 export const AuthService = {
-  register: async (data: {
-    name: string;
-    email: string;
-    password: string;
-  }) => {
-    const res = await apiClient.post(ENDPOINTS.AUTH.REGISTER, data);
+  register: async (data: { name: string; email: string; password: string }) =>
+    remember((await apiClient.post(ENDPOINTS.AUTH.REGISTER, data)).data),
 
-    if (res.data?.accessToken && typeof window !== "undefined") {
-      localStorage.setItem("access_token", res.data.accessToken);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
-    }
+  login: async (data: { email: string; password: string }) =>
+    remember((await apiClient.post(ENDPOINTS.AUTH.LOGIN, data)).data),
 
-    return res.data;
-  },
+  verifyTwoFactor: async (challengeToken: string, code: string) =>
+    remember(
+      (
+        await apiClient.post(ENDPOINTS.AUTH.TWO_FACTOR("verify"), {
+          challengeToken,
+          code,
+        })
+      ).data,
+    ),
 
-  login: async (data: { email: string; password: string }) => {
-    const res = await apiClient.post(ENDPOINTS.AUTH.LOGIN, data);
+  setupTwoFactor: async (): Promise<{ secret: string; otpauthUrl: string }> =>
+    (await apiClient.post(ENDPOINTS.AUTH.TWO_FACTOR("setup"))).data,
 
-    if (res.data?.accessToken && typeof window !== "undefined") {
-      localStorage.setItem("access_token", res.data.accessToken); // ✅ FIXED
-      localStorage.setItem("user", JSON.stringify(res.data.user));
-    }
+  enableTwoFactor: async (code: string): Promise<{ backupCodes: string[] }> =>
+    (await apiClient.post(ENDPOINTS.AUTH.TWO_FACTOR("enable"), { code })).data,
 
-    return res.data;
-  },
+  disableTwoFactor: async (code: string) =>
+    (await apiClient.post(ENDPOINTS.AUTH.TWO_FACTOR("disable"), { code })).data,
 
   googleLogin: () => {
-    window.location.href = ENDPOINTS.AUTH.GOOGLE;
+    window.location.href = `${API_URL}${ENDPOINTS.AUTH.GOOGLE}`;
   },
 
-  logout: () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("user");
-    }
+  /** Revokes the session; a full page load then drops all cached data. */
+  logout: async () => {
+    await apiClient.post(ENDPOINTS.AUTH.LOGOUT).catch(() => undefined);
+    setToken(null);
+    window.location.assign("/login");
   },
 };

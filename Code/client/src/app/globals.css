@@ -1,1 +1,68 @@
 @import "tailwindcss";
+
+/* `dark:` follows the class set by next-themes */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f9fafb;
+  --panel: #ffffff;
+  --fg: #111827;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --accent: #16a34a;
+  --bubble-in: #e5e7eb;
+  --bubble-out: #d1fae5;
+}
+
+.dark {
+  --bg: #111827;
+  --panel: #1f2937;
+  --fg: #f9fafb;
+  --muted: #9ca3af;
+  --line: #374151;
+  --accent: #15803d;
+  --bubble-in: #374151;
+  --bubble-out: #065f46;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-bubble-in: var(--bubble-in);
+  --color-bubble-out: var(--bubble-out);
+  --color-text-muted: var(--muted);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-accent;
+  }
+  .btn {
+    @apply rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply rounded-lg border border-line px-4 py-2 text-sm text-fg transition hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10;
+  }
+  .btn-danger {
+    @apply rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-500 disabled:opacity-50;
+  }
+  .icon-btn {
+    @apply rounded-full p-2 transition hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10;
+  }
+  .row {
+    @apply flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-black/5 dark:hover:bg-white/5;
+  }
+}

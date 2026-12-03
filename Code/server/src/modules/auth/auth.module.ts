@@ -1,30 +1,44 @@
-import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
+import { Global, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { PrismaModule } from '../../prisma/prisma.module';
-import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
-import { JwtStrategy } from './strategies/jwt.strategy';
+import { AuthService } from './auth.service';
+import { SessionService } from './session.service';
 import { GoogleStrategy } from './strategies/google.strategy';
+import { JwtStrategy } from './strategies/jwt.strategy';
+import { TwoFactorService } from './two-factor.service';
 
+@Global()
 @Module({
   imports: [
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
-      imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET') || 'default_jwt_secret',
-        signOptions: {
-          expiresIn: Number(config.get('JWT_EXPIRES_IN')) || 86400,
-        }, // 1 day
-      }),
+      useFactory: (config: ConfigService) => {
+        // a bare number means seconds; otherwise a span such as "7d"
+        const raw = String(config.get('JWT_EXPIRES_IN') || '1d');
+        const expiresIn = /^\d+$/.test(raw) ? Number(raw) : raw;
+        return {
+          secret: config.getOrThrow<string>('JWT_SECRET'),
+          signOptions: { expiresIn: expiresIn as JwtSignOptions['expiresIn'] },
+        };
+      },
     }),
-    PrismaModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, GoogleStrategy],
-  exports: [AuthService],
+  providers: [
+    AuthService,
+    SessionService,
+    TwoFactorService,
+    JwtStrategy,
+    {
+      provide: GoogleStrategy,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        config.get('GOOGLE_CLIENT_ID') ? new GoogleStrategy(config) : null,
+    },
+  ],
+  exports: [AuthService, SessionService],
 })
 export class AuthModule {}

@@ -1,24 +1,11 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
-import { ReqResLoggerInterceptor } from './common/interceptors/logger.interceptor';
+import { setupApp } from './app.setup';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.enableCors({
-    origin: 'http://localhost:3000',
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  });
-
-  app.useGlobalInterceptors(new ReqResLoggerInterceptor());
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true, // strips unknown properties
-      forbidNonWhitelisted: true, // throws error for extra properties
-      transform: true, // transforms payloads to DTO instances
-    }),
-  );
-  await app.listen(process.env.PORT ?? 3000);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  setupApp(app);
+  await app.listen(process.env.PORT ?? 4000);
 }
-bootstrap();
+void bootstrap();

@@ -1,26 +1,34 @@
-// app/auth-success/page.tsx
-
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import TwoFactorForm from "@/src/components/auth/TwoFactorForm";
+import { setToken } from "@/src/endpoints/api";
 
+/** Lands here after Google sign-in; the result arrives in the URL fragment. */
 export default function AuthSuccessPage() {
-  const router = useRouter();
+  const [challenge, setChallenge] = useState<string>();
+  // a full load starts with an empty cache for the new session
+  const done = () => window.location.replace("/chats");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("token");
-
-    if (token) {
-      localStorage.setItem("access_token", token);
-
-      // optional: fetch user later if needed
-      router.push("/chats");
-    } else {
-      router.push("/login");
+    const pending = params.get("challenge");
+    if (!token && !pending) {
+      // already consumed, or opened directly
+      const timer = setTimeout(() => window.location.replace("/login"), 100);
+      return () => clearTimeout(timer);
     }
-  }, [router]);
+    window.history.replaceState(null, "", window.location.pathname);
+    if (token) {
+      setToken(token);
+      done();
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the fragment exists only in the browser
+      setChallenge(pending!);
+    }
+  }, []);
 
-  return <p>Signing you in...</p>;
+  if (challenge) return <TwoFactorForm challenge={challenge} onDone={done} />;
+  return <p className="p-6">Signing you in...</p>;
 }

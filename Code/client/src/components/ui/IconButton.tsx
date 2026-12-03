@@ -1,24 +1,14 @@
-'use client';
+import { ReactNode } from "react";
 
-import { useThemeColors } from '@/src/hooks/useThemeColors';
-import React from 'react';
-type IconButtonProps = {
-  icon: React.ReactNode;
+export default function IconButton({
+  icon,
+  onClick,
+}: {
+  icon: ReactNode;
   onClick?: () => void;
-  className?: string;
-};
-
-export default function IconButton({ icon, onClick, className = '' }: IconButtonProps) {
-  const colors = useThemeColors();
-
+}) {
   return (
-    <button
-      onClick={onClick}
-      style={{
-        color: colors.text,
-      }}
-      className={`p-2 rounded-full transition hover:brightness-90 ${className}`}
-    >
+    <button type="button" className="icon-btn" onClick={onClick}>
       {icon}
     </button>
   );

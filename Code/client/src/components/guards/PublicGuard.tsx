@@ -1,43 +1,19 @@
-'use client';
+"use client";
 
-import { useEffect } from "react";
+import { ReactNode, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/hooks/useAuth";
+import Loading from "../ui/Loading";
 
-export default function PublicPageGuard({ children }) {
+export default function PublicPageGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, loading } = useAuth();
 
   useEffect(() => {
-    if (loading) return;
+    if (user) router.replace(user.isUsername ? "/chats" : "/username");
+  }, [user, router]);
 
-    // 🔓 Not logged in → allow access
-    if (!user) return;
-
-    // 🚧 Logged in but no username → onboarding
-    if (user && !user.isUsername) {
-      router.replace("/username");
-      return;
-    }
-
-    // ✅ Fully logged in → chats
-    if (user && user.isUsername) {
-      router.replace("/chats");
-      return;
-    }
-  }, [user, loading]);
-
-  // ⏳ prevent flicker
-  if (loading) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center text-white bg-black">
-        Loading...
-      </div>
-    );
-  }
-
-  // 🚫 block UI while redirecting
+  if (loading) return <Loading />;
   if (user) return null;
-
   return children;
 }

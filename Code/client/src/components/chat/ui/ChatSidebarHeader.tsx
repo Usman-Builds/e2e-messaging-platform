@@ -1,132 +1,112 @@
 "use client";
 
-import { useThemeColors } from "@/src/hooks/useThemeColors";
-import { useState, useRef, useEffect } from "react";
-import { FaEllipsisV, FaUserPlus, FaUsers, FaSignOutAlt } from "react-icons/fa";
-import AddFriendModal from "../../modals/AddFriendModal";
+import { useQuery } from "@tanstack/react-query";
+import { ReactNode, useState } from "react";
+import {
+  FaEdit,
+  FaEllipsisV,
+  FaSearch,
+  FaSignOutAlt,
+  FaStar,
+  FaUserFriends,
+  FaUserPlus,
+  FaUsers,
+} from "react-icons/fa";
+import { useChats } from "@/src/hooks/useChats";
 import { AuthService } from "@/src/services/auth.service";
-import { useRouter } from "next/navigation";
-import toast from "react-hot-toast";
-export default function ChatSidebarHeader() {
-  const colors = useThemeColors();
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const [addFriendOpen, setAddFriendOpen] = useState(false);
+import { ChatsService } from "@/src/services/chats.service";
+import { ContactsService } from "@/src/services/contacts.service";
+import AddFriendModal from "../../modals/AddFriendModal";
+import FriendRequestsModal from "../../modals/FriendRequestsModal";
+import MessageListModal from "../../modals/MessageListModal";
+import NewChatModal from "../../modals/NewChatModal";
+import NewGroupModal from "../../modals/NewGroupModal";
+import SearchModal from "../../modals/SearchModal";
+import Menu, { MenuItem } from "../../ui/Menu";
 
-  // Close menu on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+type Dialog = "chat" | "group" | "add" | "requests" | "starred" | "search";
+
+export default function ChatSidebarHeader() {
+  const [dialog, setDialog] = useState<Dialog>();
+  const close = () => setDialog(undefined);
+  const chats = useChats();
+  const requests = useQuery({
+    queryKey: ["friend-requests"],
+    queryFn: ContactsService.incomingRequests,
+  });
+  const starred = useQuery({
+    queryKey: ["starred"],
+    queryFn: ChatsService.starred,
+    enabled: dialog === "starred",
+  });
+  const pending = requests.data?.length ?? 0;
+
+  const item = (label: string, icon: ReactNode, open: Dialog) => (
+    <MenuItem icon={icon} label={label} onClick={() => setDialog(open)} />
+  );
 
   return (
-    <div
-      ref={ref}
-      className="relative px-4 py-3 flex items-center justify-between border-b"
-      style={{ borderColor: colors.borderChat }}
-    >
-      <h2 className="text-lg font-semibold" style={{ color: colors.text }}>
-        Chats
-      </h2>
-
-      {/* 3-dot button */}
-      <button
-        onClick={() => setOpen(!open)}
-        className="p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition"
-      >
-        <FaEllipsisV color={colors.textMuted} />
-      </button>
-
-      {/* Dropdown menu */}
-      {open && (
-        <div
-          className="absolute right-4 top-14 w-56 rounded-lg shadow-lg z-50 overflow-hidden"
-          style={{
-            backgroundColor: colors.backgroundAlt,
-            border: `1px solid ${colors.borderChat}`,
-          }}
+    <div className="flex items-center justify-between border-b border-line px-4 py-2">
+      <h2 className="text-lg font-semibold">Chats</h2>
+      <div className="flex items-center">
+        <button
+          className="icon-btn"
+          title="New chat"
+          onClick={() => setDialog("chat")}
         >
-          <MenuItem
-            icon={<FaUsers />}
-            label="Add group members"
-            onClick={() => {
-              setOpen(false);
-              alert("Add group members");
-            }}
-          />
-
-          <MenuItem
-            icon={<FaUserPlus />}
-            label="Add a friend"
-            onClick={() => {
-              setOpen(false);
-              setAddFriendOpen(true);
-            }}
-          />
-
-          <div
-            className="h-px"
-            style={{ backgroundColor: colors.borderChat }}
-          />
-
+          <FaEdit />
+        </button>
+        <button
+          className="icon-btn"
+          title="Search messages"
+          onClick={() => setDialog("search")}
+        >
+          <FaSearch />
+        </button>
+        <Menu
+          label="Chat menu"
+          icon={
+            <span className="relative">
+              <FaEllipsisV />
+              {pending > 0 && (
+                <span className="absolute -right-2 -top-2 h-2 w-2 rounded-full bg-red-500" />
+              )}
+            </span>
+          }
+        >
+          {item("New group", <FaUsers />, "group")}
+          {item("Add a contact", <FaUserPlus />, "add")}
+          {item(
+            `Friend requests${pending ? ` (${pending})` : ""}`,
+            <FaUserFriends />,
+            "requests",
+          )}
+          {item("Starred messages", <FaStar />, "starred")}
           <MenuItem
             icon={<FaSignOutAlt />}
-            label="Logout"
+            label="Log out"
             danger
-            onClick={() => {
-              AuthService.logout();
-              toast.success("Logged out");
-              router.push("/login");
-            }}
+            onClick={AuthService.logout}
           />
-        </div>
+        </Menu>
+      </div>
+
+      {dialog === "chat" && <NewChatModal onClose={close} />}
+      {dialog === "group" && <NewGroupModal onClose={close} />}
+      {dialog === "add" && <AddFriendModal onClose={close} />}
+      {dialog === "requests" && <FriendRequestsModal onClose={close} />}
+      {dialog === "search" && (
+        <SearchModal chats={chats.data ?? []} onClose={close} />
       )}
-      <AddFriendModal
-        open={addFriendOpen}
-        onClose={() => setAddFriendOpen(false)}
-        onSubmit={(tag) => {
-          console.log("Add friend:", tag);
-          setAddFriendOpen(false);
-        }}
-      />
+      {dialog === "starred" && (
+        <MessageListModal
+          title="Starred messages"
+          empty="Nothing starred yet"
+          messages={starred.data}
+          chats={chats.data ?? []}
+          onClose={close}
+        />
+      )}
     </div>
-  );
-}
-
-/* ---------------- Menu Item ---------------- */
-
-function MenuItem({
-  icon,
-  label,
-  onClick,
-  danger = false,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`
-        w-full flex items-center gap-3 px-4 py-3 text-sm
-        transition text-left
-        ${
-          danger
-            ? "hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600"
-            : "hover:bg-black/5 dark:hover:bg-white/10"
-        }
-      `}
-    >
-      <span className={danger ? "text-red-500" : ""}>{icon}</span>
-      <span>{label}</span>
-    </button>
   );
 }

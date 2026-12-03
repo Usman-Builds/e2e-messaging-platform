@@ -1,134 +1,83 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import SettingItem from '../ui/SettingItem';
-import ThemeSwitch from '../../ui/ThemeSwitch';
-import ToggleSwitch from '../../ui/ToggleSwitch';
-import {
-  FaMoon,
-  FaUsers,
-  FaEye,
-  FaCheckDouble,
-} from 'react-icons/fa';
-import { useThemeColors } from '@/src/hooks/useThemeColors';
-import { UserService } from '@/src/services/user.service';
-import { notify } from '@/src/utils/toast';
+import { FaCheckDouble, FaEye, FaMoon, FaUsers } from "react-icons/fa";
+import { useUpdateMe } from "@/src/hooks/useUpdateMe";
+import type { Visibility } from "@/src/types/api";
+import { useSession } from "../../providers/E2EProvider";
+import ThemeSwitch from "../../ui/ThemeSwitch";
+import ToggleSwitch from "../../ui/ToggleSwitch";
+import SettingItem from "../ui/SettingItem";
+
+const OPTIONS: [Visibility, string][] = [
+  ["EVERYONE", "Everyone"],
+  ["CONTACTS", "My contacts"],
+  ["NOBODY", "Nobody"],
+];
 
 export default function SettingsSidebar() {
-  const colors = useThemeColors();
+  const { me } = useSession();
+  const update = useUpdateMe();
 
-  const [loading, setLoading] = useState(true);
+  const toggle = (key: "groupAdd" | "readReciepts" | "onlineStatus") => (
+    <ToggleSwitch
+      checked={me[key]}
+      onChange={() => update("privacy", { [key]: !me[key] })}
+    />
+  );
 
-  const [allowGroups, setAllowGroups] = useState(false);
-  const [readReceipts, setReadReceipts] = useState(false);
-  const [onlineStatus, setOnlineStatus] = useState(false);
-
-  // ✅ Fetch user settings
-  useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const user = await UserService.getMe();
-
-        setAllowGroups(user.groupAdd);
-        setReadReceipts(user.readReciepts);
-        setOnlineStatus(user.onlineStatus);
-      } catch (err) {
-        notify.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUser();
-  }, []);
-
-  // ✅ Generic update handler
-  const updateSetting = async (key, value, setter) => {
-    setter(value); // optimistic UI
-
-    try {
-      await UserService.update({ [key]: value });
-    } catch (err) {
-      setter(!value); // rollback
-      notify.error(err);
-    }
-  };
-
-  if (loading) {
-    return (
-      <aside className="w-80 h-full flex items-center justify-center text-white">
-        Loading...
-      </aside>
-    );
-  }
+  const visibility = (
+    key: "lastSeenVisibility" | "avatarVisibility",
+    label: string,
+  ) => (
+    <label className="block px-4 py-2 text-sm">
+      {label}
+      <select
+        className="field mt-1"
+        value={me[key]}
+        onChange={(e) =>
+          update("privacy", { [key]: e.target.value as Visibility })
+        }
+      >
+        {OPTIONS.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
-    <aside
-      style={{
-        borderRight: `1px solid ${colors.borderChat}`,
-        backgroundColor: colors.backgroundAlt,
-      }}
-      className="w-80 h-full overflow-y-auto"
-    >
-      <div
-        className="px-4 py-3 border-b"
-        style={{ borderColor: colors.borderChat }}
-      >
-        <h2 className="text-lg font-semibold">Settings</h2>
+    <aside className="h-full w-80 shrink-0 overflow-y-auto border-r border-line bg-panel">
+      <div className="border-b border-line px-4 py-3">
+        <h2 className="text-lg font-semibold">Privacy</h2>
       </div>
-
-      {/* Dark Mode */}
       <SettingItem
         icon={<FaMoon />}
         title="Dark mode"
         description="Reduce eye strain"
         right={<ThemeSwitch />}
       />
-
-      {/* Groups */}
       <SettingItem
         icon={<FaUsers />}
         title="Groups"
-        description="Allow others to add you to groups"
-        right={
-          <ToggleSwitch
-            checked={allowGroups}
-            onChange={() =>
-              updateSetting("groupAdd", !allowGroups, setAllowGroups)
-            }
-          />
-        }
+        description="Allow contacts to add you to groups"
+        right={toggle("groupAdd")}
       />
-
-      {/* Read Receipts */}
       <SettingItem
         icon={<FaCheckDouble />}
         title="Read receipts"
         description="Show when you’ve read messages"
-        right={
-          <ToggleSwitch
-            checked={readReceipts}
-            onChange={() =>
-              updateSetting("readReciepts", !readReceipts, setReadReceipts)
-            }
-          />
-        }
+        right={toggle("readReciepts")}
       />
-
-      {/* Online Status */}
       <SettingItem
         icon={<FaEye />}
         title="Online status"
         description="Show when you are online"
-        right={
-          <ToggleSwitch
-            checked={onlineStatus}
-            onChange={() =>
-              updateSetting("onlineStatus", !onlineStatus, setOnlineStatus)
-            }
-          />
-        }
+        right={toggle("onlineStatus")}
       />
+      {visibility("lastSeenVisibility", "Who can see my last seen")}
+      {visibility("avatarVisibility", "Who can see my profile picture")}
     </aside>
   );
 }

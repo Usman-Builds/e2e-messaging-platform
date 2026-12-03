@@ -1,0 +1,205 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { FormEvent, useState } from "react";
+import toast from "react-hot-toast";
+import { errorMessage } from "@/src/endpoints/api";
+import { setToken } from "@/src/endpoints/api";
+import { forgetIdentity } from "@/src/lib/keystore";
+import { AuthService } from "@/src/services/auth.service";
+import { UserService } from "@/src/services/user.service";
+import { useSession } from "../../providers/E2EProvider";
+
+function Password() {
+  const { me } = useSession();
+  const client = useQueryClient();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await UserService.changePassword({
+        currentPassword: current || undefined,
+        newPassword: next,
+      });
+      setCurrent("");
+      setNext("");
+      toast.success("Password updated. Other devices were signed out.");
+      await client.invalidateQueries({ queryKey: ["me"] });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-3 rounded-lg border border-line p-4"
+    >
+      <h2 className="font-semibold">
+        {me.hasPassword ? "Change password" : "Set a password"}
+      </h2>
+      {me.hasPassword && (
+        <input
+          type="password"
+          className="field"
+          placeholder="Current password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      )}
+      <input
+        type="password"
+        className="field"
+        placeholder="New password (8+ characters)"
+        autoComplete="new-password"
+        value={next}
+        onChange={(e) => setNext(e.target.value)}
+      />
+      <button className="btn self-start" disabled={next.length < 8}>
+        Save password
+      </button>
+    </form>
+  );
+}
+
+function TwoFactor() {
+  const { me } = useSession();
+  const client = useQueryClient();
+  const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string }>();
+  const [backupCodes, setBackupCodes] = useState<string[]>();
+  const [code, setCode] = useState("");
+
+  const run = async (work: () => Promise<void>) => {
+    try {
+      await work();
+      setCode("");
+      await client.invalidateQueries({ queryKey: ["me"] });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const confirm = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      if (me.twoFactorEnabled) {
+        await AuthService.disableTwoFactor(code);
+        setBackupCodes(undefined);
+        toast.success("Two-factor authentication is off");
+      } else {
+        setBackupCodes((await AuthService.enableTwoFactor(code)).backupCodes);
+        setSetup(undefined);
+      }
+    });
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line p-4">
+      <h2 className="font-semibold">Two-factor authentication</h2>
+      <p className="text-sm text-muted">
+        {me.twoFactorEnabled
+          ? "On. Enter a code to turn it off."
+          : "Require a code from an authenticator app when you sign in."}
+      </p>
+      {!me.twoFactorEnabled && !setup && (
+        <button
+          className="btn self-start"
+          onClick={() =>
+            run(async () => setSetup(await AuthService.setupTwoFactor()))
+          }
+        >
+          Set up
+        </button>
+      )}
+      {setup && (
+        <div className="text-sm">
+          <p>Add this key to your authenticator app:</p>
+          <p className="break-all font-mono">{setup.secret}</p>
+          <a className="text-accent underline" href={setup.otpauthUrl}>
+            Open in authenticator
+          </a>
+        </div>
+      )}
+      {(setup || me.twoFactorEnabled) && (
+        <form onSubmit={confirm} className="flex gap-2">
+          <input
+            className="field"
+            inputMode="numeric"
+            placeholder="Code"
+            value={code}
+            onChange={(e) => setCode(e.target.value.trim())}
+          />
+          <button className="btn" disabled={code.length < 6}>
+            {me.twoFactorEnabled ? "Turn off" : "Turn on"}
+          </button>
+        </form>
+      )}
+      {backupCodes && (
+        <div className="rounded-lg border border-accent p-3 text-sm">
+          <p>
+            Save these backup codes now. Each works once and they will not be
+            shown again.
+          </p>
+          <p className="mt-2 grid grid-cols-2 gap-1 font-mono">
+            {backupCodes.map((c) => (
+              <span key={c}>{c}</span>
+            ))}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Danger() {
+  const { me } = useSession();
+
+  const lock = async () => {
+    await forgetIdentity(me.id);
+    await AuthService.logout();
+  };
+
+  const remove = async () => {
+    if (!confirm("Delete your account permanently? This cannot be undone.")) {
+      return;
+    }
+    try {
+      await UserService.remove();
+      await forgetIdentity(me.id);
+      // the session went with the account, so there is nothing to revoke
+      setToken(null);
+      window.location.assign("/login");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line p-4">
+      <h2 className="font-semibold">This device and account</h2>
+      <p className="text-sm text-muted">
+        Logging out keeps your private key on this device. Remove it too on a
+        shared computer.
+      </p>
+      <button className="btn-ghost self-start" onClick={lock}>
+        Log out and remove my key from this device
+      </button>
+      <button className="btn-danger self-start" onClick={remove}>
+        Delete account
+      </button>
+    </section>
+  );
+}
+
+export default function SecuritySettings() {
+  return (
+    <>
+      <Password />
+      <TwoFactor />
+      <Danger />
+    </>
+  );
+}

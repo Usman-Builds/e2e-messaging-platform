@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { ChangeEvent, FormEvent, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Irish_Grover } from "next/font/google";
 import { FcGoogle } from "react-icons/fc";
 import { AuthService } from "@/src/services/auth.service";
 import PublicPageGuard from "@/src/components/guards/PublicGuard";
 import { notify } from "@/src/utils/toast";
+import { errorMessage } from "@/src/endpoints/api";
 
 const irishGrover = Irish_Grover({
   subsets: ["latin"],
@@ -15,8 +15,6 @@ const irishGrover = Irish_Grover({
 });
 
 export default function RegisterPage() {
-  const router = useRouter();
-
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -25,29 +23,22 @@ export default function RegisterPage() {
 
   const [loading, setLoading] = useState(false);
 
-  const handleChange = (e) => {
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     setForm({
       ...form,
       [e.target.name]: e.target.value,
     });
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      const res = await AuthService.register(form);
-
-      notify.success("Account Created");
-
-      if (!res.user.isUsername) {
-        router.push("/username");
-      } else {
-        router.push("/chats");
-      }
+      await AuthService.register(form);
+      window.location.assign("/username");
     } catch (err) {
-      notify.error(err?.response?.data?.message || "Registration failed");
+      notify.error(errorMessage(err, "Registration failed"));
     } finally {
       setLoading(false);
     }
@@ -93,7 +84,8 @@ export default function RegisterPage() {
           <input
             name="password"
             type="password"
-            placeholder="Password"
+            placeholder="Password (8+ characters)"
+            minLength={8}
             value={form.password}
             onChange={handleChange}
             className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"

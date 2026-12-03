@@ -13,7 +13,7 @@ export default function ChatLayout({
         <ChatSidebar />
 
         {/* Main content */}
-        <main className="flex-1 flex flex-col bg-background dark:bg-background-dark">
+        <main className="flex min-w-0 flex-1 flex-col bg-panel">
           {children}
         </main>
       </div>
