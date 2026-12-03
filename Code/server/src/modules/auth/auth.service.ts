@@ -4,118 +4,127 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { User } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RegisterDto } from './dto/register.dto';
+import { SessionService } from './session.service';
+import { TwoFactorService } from './two-factor.service';
+
+export interface GoogleProfile {
+  email: string;
+  name: string;
+  avatar?: string;
+  googleId: string;
+}
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwtService: JwtService,
+    private readonly jwt: JwtService,
+    private readonly sessions: SessionService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
-  // -------------------------
-  // REGISTER
-  // -------------------------
-  async register(data: { name: string; email: string; password: string }) {
-    const existingEmail = await this.prisma.user.findUnique({
-      where: { email: data.email },
+  private findByEmail(email: string) {
+    return this.prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
     });
+  }
 
-    if (existingEmail) {
+  async register(dto: RegisterDto, userAgent?: string) {
+    const email = dto.email.toLowerCase();
+    if (await this.findByEmail(email)) {
       throw new BadRequestException('Email already registered');
     }
-
-    const hashedPassword = await bcrypt.hash(data.password, 10);
-
     const user = await this.prisma.user.create({
       data: {
-        email: data.email,
-        password: hashedPassword,
+        email,
+        name: dto.name,
         provider: 'LOCAL',
-        name: data.name,
-        avatar: null, // optional
+        password: await bcrypt.hash(dto.password, 10),
       },
     });
-
-    return this.generateTokens(user);
+    return this.signIn(user, userAgent);
   }
 
-  // -------------------------
-  // LOGIN VALIDATION
-  // -------------------------
-  async validateUser(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
-
-    if (!user || !user.password) {
+  async login(email: string, password: string, userAgent?: string) {
+    const user = await this.findByEmail(email);
+    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
       throw new UnauthorizedException('Invalid credentials');
     }
-
-    const isValid = await bcrypt.compare(password, user.password);
-
-    if (!isValid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    return user;
+    return this.completeFirstFactor(user, userAgent);
   }
 
-  login(user: any) {
-    return this.generateTokens(user);
-  }
-
-  // -------------------------
-  // GOOGLE LOGIN (FIXED)
-  // -------------------------
-  async googleLogin(data: {
-    email: string;
-    name: string;
-    avatar?: string;
-  }) {
-    let user = await this.prisma.user.findUnique({
-      where: { email: data.email },
-    });
-
+  async googleLogin(profile: GoogleProfile, userAgent?: string) {
+    const email = profile.email.toLowerCase();
+    let user =
+      (await this.prisma.user.findUnique({
+        where: { googleId: profile.googleId },
+      })) ?? (await this.findByEmail(email));
     if (!user) {
       user = await this.prisma.user.create({
         data: {
-          email: data.email,
-          name: data.name,
+          email,
+          name: profile.name,
+          avatar: profile.avatar,
+          googleId: profile.googleId,
           provider: 'GOOGLE',
-          avatar: data.avatar, // ✅ SAVE IMAGE
         },
       });
-    } else {
-      // keep profile synced
+    } else if (!user.googleId) {
+      // Registration does not verify email ownership but Google does, so any
+      // password set before this first Google sign-in is discarded.
       user = await this.prisma.user.update({
-        where: { email: data.email },
-        data: {
-          name: data.name,
-        },
+        where: { id: user.id },
+        data: { googleId: profile.googleId, password: null },
       });
+      await this.sessions.revokeOthers(user.id, '');
     }
-
-    return this.generateTokens(user);
+    return this.completeFirstFactor(user, userAgent);
   }
 
-  // -------------------------
-  // JWT GENERATION
-  // -------------------------
-  generateTokens(user: any) {
-    const payload = {
-      sub: user.id,
-      email: user.email,
-    };
+  async verifySecondFactor(
+    challengeToken: string,
+    code: string,
+    userAgent?: string,
+  ) {
+    let payload: { uid?: number; purpose?: string };
+    try {
+      payload = this.jwt.verify(challengeToken);
+    } catch {
+      throw new UnauthorizedException('Sign-in expired, start again');
+    }
+    if (payload.purpose !== '2fa' || !payload.uid) {
+      throw new UnauthorizedException('Invalid challenge');
+    }
+    await this.twoFactor.assertCode(payload.uid, code);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: payload.uid },
+    });
+    return this.signIn(user, userAgent);
+  }
 
-    const accessToken = this.jwtService.sign(payload);
-
+  private async completeFirstFactor(user: User, userAgent?: string) {
+    if (!user.twoFactorEnabled) return this.signIn(user, userAgent);
     return {
-      accessToken,
+      twoFactorRequired: true as const,
+      challengeToken: this.jwt.sign(
+        { uid: user.id, purpose: '2fa' },
+        { expiresIn: 300 },
+      ),
+    };
+  }
+
+  private async signIn(user: User, userAgent?: string) {
+    return {
+      accessToken: await this.sessions.issue(user, userAgent),
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        avatar: user.avatar, // ✅ IMPORTANT
+        avatar: user.avatar,
         provider: user.provider,
         isUsername: user.isUsername,
       },

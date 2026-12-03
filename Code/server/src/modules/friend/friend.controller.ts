@@ -3,53 +3,50 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
+  ParseIntPipe,
   Post,
-  Req,
   UseGuards,
 } from '@nestjs/common';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { FriendService } from './friend.service';
-import { SendFriendRequestDto } from './dto/send-friend-request.dto';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RespondFriendRequestDto } from './dto/respond-friend-request.dto';
-import { RemoveFriendDto } from './dto/remove-friend.dto';
+import { SendFriendRequestDto } from './dto/send-friend-request.dto';
+import { FriendService } from './friend.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('friends')
 export class FriendController {
-  constructor(private readonly friendService: FriendService) {}
+  constructor(private readonly friends: FriendService) {}
 
-  // 📩 Send request
   @Post('request')
-  sendRequest(@Req() req, @Body() dto: SendFriendRequestDto) {
-    return this.friendService.sendRequest(req.user.id, dto.receiverUsername);
+  send(@CurrentUser() user: AuthUser, @Body() dto: SendFriendRequestDto) {
+    return this.friends.sendRequest(user.id, dto.receiverUsername);
   }
 
-  // ✅ Accept / Reject request
   @Post('respond')
-  respond(@Req() req, @Body() dto: RespondFriendRequestDto) {
-    return this.friendService.respondToRequest(
-      req.user.id,
-      dto.requestId,
-      dto.accept,
-    );
+  @HttpCode(200)
+  respond(@CurrentUser() user: AuthUser, @Body() dto: RespondFriendRequestDto) {
+    return this.friends.respondToRequest(user.id, dto.requestId, dto.accept);
   }
 
-  // 👥 Get friends
   @Get()
-  getFriends(@Req() req) {
-    return this.friendService.getFriends(req.user.id);
+  list(@CurrentUser() user: AuthUser) {
+    return this.friends.getFriends(user.id);
   }
 
-  // 📥 Incoming requests
   @Get('requests')
-  getRequests(@Req() req) {
-    return this.friendService.getIncomingRequests(req.user.id);
+  requests(@CurrentUser() user: AuthUser) {
+    return this.friends.getIncomingRequests(user.id);
   }
 
-  // ❌ Remove friend
   @Delete(':friendId')
-  removeFriend(@Req() req, @Param('friendId') friendId: string) {
-    return this.friendService.removeFriend(req.user.id, +friendId);
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param('friendId', ParseIntPipe) friendId: number,
+  ) {
+    return this.friends.removeFriend(user.id, friendId);
   }
 }

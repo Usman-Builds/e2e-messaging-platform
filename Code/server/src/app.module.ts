@@ -1,30 +1,52 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import configuration from './config/configuration';
-import { validationSchema } from './config/validation';
-import { PrismaModule } from './prisma/prisma.module'; // if you already have it
-import { UserModule } from './modules/user/user.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import configuration from './config/configuration';
+import { validationSchema } from './config/validation';
+import { AccessModule } from './modules/access/access.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CallsModule } from './modules/calls/calls.module';
+import { ChatsModule } from './modules/chats/chats.module';
+import { ContactsModule } from './modules/contacts/contacts.module';
 import { FriendModule } from './modules/friend/friend.module';
+import { KeysModule } from './modules/keys/keys.module';
+import { MediaModule } from './modules/media/media.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { GatewayModule } from './modules/realtime/gateway.module';
+import { RealtimeModule } from './modules/realtime/realtime.module';
+import { SchedulerModule } from './modules/scheduler/scheduler.module';
+import { SettingsModule } from './modules/settings/settings.module';
+import { StatusModule } from './modules/status/status.module';
+import { UserModule } from './modules/user/user.module';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
-      isGlobal: true, // 🌍 makes config available everywhere
-      load: [configuration], // loads your configuration.ts
-      validationSchema, // validates your .env with Joi
-      envFilePath: `.env.${process.env.NODE_ENV || 'development'}`, // dynamic env
+      isGlobal: true,
+      load: [configuration],
+      validationSchema,
+      envFilePath: `.env.${process.env.NODE_ENV || 'development'}`,
     }),
-
+    // global
     PrismaModule,
+    RealtimeModule,
+    AccessModule,
+    NotificationsModule,
     AuthModule,
+    // features
     UserModule,
+    SettingsModule,
     FriendModule,
+    ContactsModule,
+    MediaModule,
+    ChatsModule,
+    KeysModule,
+    CallsModule,
+    StatusModule,
+    GatewayModule,
+    SchedulerModule,
   ],
   controllers: [AppController],
   providers: [AppService],

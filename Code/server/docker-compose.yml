@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: privy
+      POSTGRES_PASSWORD: privy
+      POSTGRES_DB: privy
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - privy-db:/var/lib/postgresql/data
+
+volumes:
+  privy-db:
