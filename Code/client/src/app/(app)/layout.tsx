@@ -1,25 +1,49 @@
+"use client";
+
+import { useTheme } from "next-themes";
+import { ReactNode, useEffect } from "react";
 import AuthGuard from "@/src/components/guards/AuthGuard";
 import AppNav from "@/src/components/layout/AppNav";
 import Header from "@/src/components/layout/Header";
+import CallProvider from "@/src/components/providers/CallProvider";
+import E2EProvider from "@/src/components/providers/E2EProvider";
+import RealtimeProvider from "@/src/components/providers/RealtimeProvider";
+import { useAuth } from "@/src/hooks/useAuth";
 
-export default function AppLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+function Shell({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const { setTheme } = useTheme();
+  const darkMode = user?.darkMode;
+
+  // a device with no theme choice of its own follows the account
+  useEffect(() => {
+    if (darkMode !== undefined && !localStorage.getItem("theme")) {
+      setTheme(darkMode ? "dark" : "light");
+    }
+  }, [darkMode, setTheme]);
+
+  if (!user) return null;
   return (
-    <AuthGuard requireAuth requireUsername>
-    <div className="h-screen flex flex-col">
-      <Header />
+    <E2EProvider me={user}>
+      <RealtimeProvider>
+        <CallProvider>
+          <div className="flex h-screen flex-col">
+            <Header />
+            <div className="flex flex-1 overflow-hidden">
+              <AppNav />
+              {children}
+            </div>
+          </div>
+        </CallProvider>
+      </RealtimeProvider>
+    </E2EProvider>
+  );
+}
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* Global left nav (always visible) */}
-        <AppNav />
-        
-        {/* Route-specific layout */}
-        {children}
-      </div>
-    </div>
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <AuthGuard requireUsername>
+      <Shell>{children}</Shell>
     </AuthGuard>
   );
 }

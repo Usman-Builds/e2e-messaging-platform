@@ -20,7 +20,7 @@ model User {
   avatar   String?
   bio      String?
 
-  darkMode     Boolean @default(false)
+  darkMode     Boolean @default(true)
   readReciepts Boolean @default(true)
   onlineStatus Boolean @default(true)
   groupAdd     Boolean @default(true)

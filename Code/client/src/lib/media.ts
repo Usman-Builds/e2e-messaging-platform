@@ -1,0 +1,94 @@
+import apiClient from "../endpoints/api";
+import { ENDPOINTS } from "../endpoints/endpoints";
+import type { Attachment, MessageType } from "../types/api";
+import { decryptFile, encryptFile } from "./crypto";
+
+export const MAX_FILE_BYTES = 25 * 1024 * 1024 - 1024;
+
+export function typeFor(mime: string): MessageType {
+  if (mime.startsWith("image/")) return "IMAGE";
+  if (mime.startsWith("video/")) return "VIDEO";
+  if (mime.startsWith("audio/")) return "AUDIO";
+  return "FILE";
+}
+
+async function thumbnail(file: Blob): Promise<ArrayBuffer | undefined> {
+  if (!file.type.startsWith("image/")) return undefined;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.75),
+    );
+    return blob?.arrayBuffer();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Encrypts in the browser, then uploads only ciphertext. */
+export async function uploadEncrypted(
+  file: Blob,
+  name: string,
+): Promise<Attachment> {
+  if (file.size > MAX_FILE_BYTES) throw new Error("Files can be up to 25 MB");
+  const sealed = await encryptFile(
+    await file.arrayBuffer(),
+    await thumbnail(file),
+  );
+  const form = new FormData();
+  form.append("file", new Blob([sealed.data]), "blob");
+  if (sealed.preview) {
+    form.append("preview", new Blob([sealed.preview]), "preview");
+  }
+  const { data } = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, form, {
+    timeout: 120_000,
+  });
+  return {
+    mediaId: data.id,
+    key: sealed.key,
+    iv: sealed.iv,
+    previewIv: sealed.previewIv,
+    name,
+    mime: file.type || "application/octet-stream",
+    size: file.size,
+  };
+}
+
+/** Types that are safe to render from a blob URL; others download only. */
+const INLINE = /^(image\/(png|jpe?g|gif|webp|avif)|video\/|audio\/)/;
+
+export async function downloadDecrypted(
+  attachment: Attachment,
+  variant: "file" | "preview" = "file",
+): Promise<Blob> {
+  const preview = variant === "preview" && !!attachment.previewIv;
+  const { data } = await apiClient.get<ArrayBuffer>(
+    ENDPOINTS.MEDIA.FILE(attachment.mediaId, preview ? "preview" : "download"),
+    { responseType: "arraybuffer", timeout: 120_000 },
+  );
+  const plain = await decryptFile(
+    data,
+    attachment.key,
+    preview ? attachment.previewIv! : attachment.iv,
+    preview ? "preview" : "file",
+  );
+  // the sender chooses the mime type, so never let a blob URL run as HTML
+  const mime = preview ? "image/jpeg" : attachment.mime;
+  return new Blob([plain], {
+    type: INLINE.test(mime) ? mime : "application/octet-stream",
+  });
+}
+
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

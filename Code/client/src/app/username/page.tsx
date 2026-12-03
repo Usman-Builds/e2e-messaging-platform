@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { FormEvent, useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { errorMessage } from "@/src/endpoints/api";
 import { useRouter } from "next/navigation";
 import { Irish_Grover } from "next/font/google";
 import { UserService } from "@/src/services/user.service";
@@ -15,18 +17,16 @@ const irishGrover = Irish_Grover({
 
 export default function UsernamePage() {
   const router = useRouter();
+  const client = useQueryClient();
 
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [available, setAvailable] = useState(null);
+  const [available, setAvailable] = useState<boolean | null>(null);
 
   // 🔍 check username availability (debounced)
   useEffect(() => {
-    if (username.length < 3) {
-      setAvailable(null);
-      return;
-    }
+    if (username.length < 3) return;
 
     const timeout = setTimeout(async () => {
       try {
@@ -43,7 +43,7 @@ export default function UsernamePage() {
     return () => clearTimeout(timeout);
   }, [username]);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
     if (!available) return;
@@ -51,19 +51,19 @@ export default function UsernamePage() {
     setLoading(true);
 
     try {
-      await UserService.setUsername(username);
+      client.setQueryData(["me"], await UserService.setUsername(username));
       toast.success("Username set successfully");
       router.push("/chats");
     } catch (err) {
-      notify.error("Username already taken");
+      notify.error(errorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    // ✅ ONLY require auth here (NOT username)
-    <AuthGuard requireAuth>
+    // signed in, but a username is not required yet
+    <AuthGuard>
       <div className="flex flex-col items-center justify-center min-h-screen w-screen bg-black text-white px-4 sm:px-6">
         <h1 className={`text-4xl sm:text-5xl font-bold mb-8 ${irishGrover.className}`}>
           Privy
@@ -81,7 +81,10 @@ export default function UsernamePage() {
             type="text"
             placeholder="username"
             value={username}
-            onChange={(e) => setUsername(e.target.value.toLowerCase())}
+            onChange={(e) => {
+              setUsername(e.target.value.toLowerCase());
+              setAvailable(null);
+            }}
             className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
 
@@ -107,7 +110,7 @@ export default function UsernamePage() {
           </button>
 
           <p className="text-white/50 text-xs text-center">
-            You can change this later in settings
+            You can change this later in your profile
           </p>
         </form>
       </div>

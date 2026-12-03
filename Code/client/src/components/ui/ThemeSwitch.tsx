@@ -1,24 +1,34 @@
-// components/settings/ThemeSwitch.tsx
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { useTheme } from 'next-themes';
-import ToggleSwitch from './ToggleSwitch';
+import { useSyncExternalStore } from "react";
+import { useTheme } from "next-themes";
+import { UserService } from "@/src/services/user.service";
+import ToggleSwitch from "./ToggleSwitch";
+
+const never = () => () => {};
 
 export default function ThemeSwitch() {
-  const [mounted, setMounted] = useState(false);
+  // false during server rendering, true in the browser
+  const mounted = useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
   const { resolvedTheme, setTheme } = useTheme();
 
-  useEffect(() => setMounted(true), []);
+  if (!mounted) return <div className="h-5 w-10" />;
 
-  if (!mounted) return <div className="w-10 h-5" />;
-
-  const isDark = resolvedTheme === 'dark';
+  const isDark = resolvedTheme === "dark";
 
   return (
     <ToggleSwitch
       checked={isDark}
-      onChange={() => setTheme(isDark ? 'light' : 'dark')}
+      onChange={() => {
+        setTheme(isDark ? "light" : "dark");
+        void UserService.settings("theme", { darkMode: !isDark }).catch(
+          () => undefined,
+        );
+      }}
     />
   );
 }
