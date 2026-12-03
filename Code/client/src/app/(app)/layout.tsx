@@ -1,10 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ReactNode, useEffect } from "react";
 import AuthGuard from "@/src/components/guards/AuthGuard";
 import AppNav from "@/src/components/layout/AppNav";
-import Header from "@/src/components/layout/Header";
 import CallProvider from "@/src/components/providers/CallProvider";
 import E2EProvider from "@/src/components/providers/E2EProvider";
 import RealtimeProvider from "@/src/components/providers/RealtimeProvider";
@@ -14,6 +14,8 @@ function Shell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { setTheme } = useTheme();
   const darkMode = user?.darkMode;
+  // an open conversation takes the whole narrow screen
+  const inChat = /^\/chats\/\d+/.test(usePathname());
 
   // a device with no theme choice of its own follows the account
   useEffect(() => {
@@ -27,12 +29,9 @@ function Shell({ children }: { children: ReactNode }) {
     <E2EProvider me={user}>
       <RealtimeProvider>
         <CallProvider>
-          <div className="flex h-screen flex-col">
-            <Header />
-            <div className="flex flex-1 overflow-hidden">
-              <AppNav />
-              {children}
-            </div>
+          <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
+            <AppNav hidden={inChat} />
+            <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
           </div>
         </CallProvider>
       </RealtimeProvider>

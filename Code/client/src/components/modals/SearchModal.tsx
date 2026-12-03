@@ -40,12 +40,9 @@ function Result({
 
 export default function SearchModal({
   chats,
-  chatId,
   onClose,
 }: {
   chats: Chat[];
-  /** limit the search to one chat */
-  chatId?: number;
   onClose: () => void;
 }) {
   const { keyring } = useSession();
@@ -58,7 +55,7 @@ export default function SearchModal({
     if (!query.trim()) return;
     setBusy(true);
     try {
-      const ids = chatId ? [chatId] : chats.map((c) => c.id);
+      const ids = chats.map((c) => c.id);
       setHits(await searchMessages(keyring, ids, query));
     } catch (err) {
       toast.error(errorMessage(err));

@@ -14,7 +14,7 @@ import { ContactsService } from "@/src/services/contacts.service";
 import type { Chat } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Avatar from "../ui/Avatar";
-import Modal from "../ui/Modal";
+import { SidePanel } from "../ui/Panel";
 
 function useAction() {
   const client = useQueryClient();
@@ -73,7 +73,7 @@ function DirectInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
               )
             }
           >
-            {contact.favorite ? "Remove favourite" : "Add to favourites"}
+            {contact.favorite ? "Remove favorite" : "Add to favorites"}
           </button>
           <button
             className="btn-ghost flex-1"
@@ -268,7 +268,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   );
 }
 
-export default function ChatInfoModal({
+export default function ChatInfoPanel({
   chat,
   onClose,
 }: {
@@ -279,11 +279,20 @@ export default function ChatInfoModal({
   const name = chatName(chat, me.id);
   const Body = chat.type === "GROUP" ? GroupInfo : DirectInfo;
   return (
-    <Modal title={name} onClose={onClose}>
-      <div className="flex justify-center">
-        <Avatar name={name} src={chatAvatar(chat, me.id)} size="xl" />
+    <SidePanel
+      title={chat.type === "GROUP" ? "Group info" : "Contact info"}
+      onClose={onClose}
+    >
+      <div className="flex flex-col items-center gap-3 border-b-8 border-bg pb-4">
+        <Avatar
+          size="xl"
+          name={name}
+          src={chatAvatar(chat, me.id)}
+          group={chat.type === "GROUP"}
+        />
+        <h3 className="text-center text-2xl font-light">{name}</h3>
       </div>
       <Body chat={chat} onClose={onClose} />
-    </Modal>
+    </SidePanel>
   );
 }

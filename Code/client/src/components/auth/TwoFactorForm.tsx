@@ -28,24 +28,24 @@ export default function TwoFactorForm({
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-black p-4 text-white">
+    <div className="auth-page">
       <form
         onSubmit={submit}
-        className="flex w-full max-w-sm flex-col gap-4 rounded-xl border border-white/10 bg-white/5 p-6"
+        className="auth-card"
       >
         <h1 className="text-xl font-semibold">Two-factor code</h1>
-        <p className="text-sm text-white/70">
+        <p className="text-sm text-muted">
           Enter the code from your authenticator app, or a backup code.
         </p>
         <input
           autoFocus
           autoComplete="one-time-code"
-          className="rounded-lg bg-white/10 px-4 py-2 outline-none focus:ring-2 focus:ring-emerald-500"
+          className="field"
           value={code}
           onChange={(e) => setCode(e.target.value.trim())}
         />
         <button
-          className="rounded-lg bg-emerald-500/80 px-4 py-2 font-semibold hover:bg-emerald-500 disabled:opacity-50"
+          className="btn"
           disabled={busy || code.length < 6}
         >
           Verify

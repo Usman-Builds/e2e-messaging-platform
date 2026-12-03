@@ -7,6 +7,8 @@ import ChatHeader from "@/src/components/chat/ui/ChatHeader";
 import ChatInput from "@/src/components/chat/ui/ChatInput";
 import type { MessageActions } from "@/src/components/chat/ui/MessageBubble";
 import MessageList from "@/src/components/chat/ui/MessageList";
+import SearchPanel from "@/src/components/chat/ui/SearchPanel";
+import ChatInfoPanel from "@/src/components/modals/ChatInfoPanel";
 import ForwardModal from "@/src/components/modals/ForwardModal";
 import { errorMessage } from "@/src/endpoints/api";
 import { useChats } from "@/src/hooks/useChats";
@@ -16,6 +18,8 @@ import type { Chat, Content, Message } from "@/src/types/api";
 function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
   const client = useQueryClient();
   const [replyTo, setReplyTo] = useState<Message>();
+  const [panel, setPanel] = useState<"info" | "search">();
+  const closePanel = () => setPanel(undefined);
   const [forwarding, setForwarding] = useState<{
     message: Message;
     content: Content;
@@ -56,14 +60,24 @@ function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
   };
 
   return (
-    <>
-      <ChatHeader chat={chat} />
-      <MessageList chat={chat} actions={actions} />
-      <ChatInput
-        chat={chat}
-        replyTo={replyTo}
-        onSent={() => setReplyTo(undefined)}
-      />
+    <div className="relative flex min-h-0 flex-1">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <ChatHeader
+          chat={chat}
+          onInfo={() => setPanel("info")}
+          onSearch={() => setPanel("search")}
+        />
+        <div className="wallpaper flex min-h-0 flex-1 flex-col">
+          <MessageList chat={chat} actions={actions} />
+        </div>
+        <ChatInput
+          chat={chat}
+          replyTo={replyTo}
+          onSent={() => setReplyTo(undefined)}
+        />
+      </section>
+      {panel === "info" && <ChatInfoPanel chat={chat} onClose={closePanel} />}
+      {panel === "search" && <SearchPanel chat={chat} onClose={closePanel} />}
       {forwarding && (
         <ForwardModal
           {...forwarding}
@@ -71,7 +85,7 @@ function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
           onClose={() => setForwarding(undefined)}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -86,7 +100,7 @@ export default function ChatPage({
 
   if (!chat) {
     return (
-      <p className="m-auto text-muted">
+      <p className="m-auto p-6 text-muted">
         {chats.isPending ? "Loading..." : "Chat not found"}
       </p>
     );

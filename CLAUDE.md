@@ -71,5 +71,6 @@ The server never holds a plaintext message, file or private key.
 - API calls go `endpoints/endpoints.ts` → `services/*.service.ts` → components. `endpoints/api.ts` attaches the token and sends a 401 back to `/login`.
 - `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until the private key is unlocked; `useSession()`) → `RealtimeProvider` (socket; turns events into query invalidations) → `CallProvider` (WebRTC; signalling is encrypted with the chat key).
 - Server state is TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
-- Style new UI with the theme colors and component classes in `app/globals.css` (`bg-panel`, `text-muted`, `.field`, `.btn`). A few older components still use `useThemeColors()` with `styles/theme.ts`.
+- The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
+- Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).
 - Profile and group pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

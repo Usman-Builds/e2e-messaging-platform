@@ -1,12 +1,16 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { FaCircleNotch, FaPlus, FaTimes, FaTrash } from "react-icons/fa";
 import toast from "react-hot-toast";
 import Attachment from "@/src/components/chat/ui/Attachment";
 import { useSession } from "@/src/components/providers/E2EProvider";
 import Avatar from "@/src/components/ui/Avatar";
+import EmptyState from "@/src/components/ui/EmptyState";
 import Modal from "@/src/components/ui/Modal";
+import Panes from "@/src/components/ui/Panes";
+import { Column } from "@/src/components/ui/Panel";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
 import { time } from "@/src/lib/format";
@@ -15,6 +19,7 @@ import { openStory, postStory } from "@/src/lib/stories";
 import { StatusService } from "@/src/services/misc.service";
 import type { Story } from "@/src/types/api";
 
+/** Full-screen story viewer. */
 function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
   const { me, keyring } = useSession();
   const client = useQueryClient();
@@ -25,6 +30,13 @@ function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
     retry: false,
   });
   const own = story.userId === me.id;
+  const name = own ? "My status" : story.user.name;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const remove = async () => {
     try {
@@ -37,44 +49,57 @@ function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
   };
 
   return (
-    <Modal title={own ? "My status" : story.user.name} onClose={onClose}>
-      <p className="text-xs text-muted">{time(story.createdAt)}</p>
-      {content.isError && <p className="text-muted">Cannot decrypt</p>}
-      {content.data?.file && (
-        <Attachment
-          file={content.data.file}
-          type={typeFor(content.data.file.mime)}
-        />
-      )}
-      <p className="whitespace-pre-wrap text-lg">{content.data?.text}</p>
-      {own && (
-        <>
-          <p className="text-sm text-muted">
-            Seen by{" "}
-            {story.views
-              .map((v) => contacts.data?.find((c) => c.id === v.userId)?.name)
-              .filter(Boolean)
-              .join(", ") || "nobody yet"}
-          </p>
-          <button className="btn-danger" onClick={remove}>
-            Delete
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={name}
+      className="dark fixed inset-0 z-50 flex flex-col items-center bg-[#0b141a] p-4 text-[#e9edef]"
+    >
+      <div className="flex w-full max-w-xl items-center gap-3">
+        <Avatar size="sm" name={story.user.name} src={story.user.avatar} />
+        <div className="flex-1">
+          <p>{name}</p>
+          <p className="text-xs text-muted">{time(story.createdAt)}</p>
+        </div>
+        {own && (
+          <button className="icon-btn" title="Delete status" onClick={remove}>
+            <FaTrash />
           </button>
-        </>
+        )}
+        <button className="icon-btn" aria-label="Close" onClick={onClose}>
+          <FaTimes />
+        </button>
+      </div>
+      <div className="flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 text-center">
+        {content.isError && <p className="text-muted">Cannot decrypt</p>}
+        {content.data?.file && (
+          <Attachment
+            file={content.data.file}
+            type={typeFor(content.data.file.mime)}
+          />
+        )}
+        <p className="whitespace-pre-wrap text-2xl">{content.data?.text}</p>
+      </div>
+      {own && (
+        <p className="text-sm text-muted">
+          Seen by{" "}
+          {story.views
+            .map((v) => contacts.data?.find((c) => c.id === v.userId)?.name)
+            .filter(Boolean)
+            .join(", ") || "nobody yet"}
+        </p>
       )}
-    </Modal>
+    </div>
   );
 }
 
-export default function StatusPage() {
-  const { me, keyring } = useSession();
+function Composer({ onClose }: { onClose: () => void }) {
+  const { keyring } = useSession();
   const client = useQueryClient();
   const contacts = useContacts();
-  const stories = useQuery({ queryKey: ["status"], queryFn: StatusService.list });
   const [text, setText] = useState("");
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
-  const [viewing, setViewing] = useState<Story>();
-  const picker = useRef<HTMLInputElement>(null);
 
   const post = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,84 +109,141 @@ export default function StatusPage() {
         text: text.trim() || undefined,
         file: file ? await uploadEncrypted(file, file.name) : undefined,
       });
-      setText("");
-      setFile(undefined);
-      if (picker.current) picker.current.value = "";
       await client.invalidateQueries({ queryKey: ["status"] });
       toast.success("Status posted");
+      onClose();
     } catch (err) {
       toast.error(errorMessage(err));
-    } finally {
       setBusy(false);
     }
   };
 
+  return (
+    <Modal title="New status" onClose={onClose}>
+      <form onSubmit={post} className="flex flex-col gap-3">
+        <textarea
+          autoFocus
+          rows={4}
+          className="field"
+          placeholder="Share an update. It disappears after 24 hours."
+          maxLength={1000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <input
+          type="file"
+          accept="image/*,video/*"
+          className="text-sm"
+          onChange={(e) => setFile(e.target.files?.[0])}
+        />
+        <button
+          className="btn self-end"
+          disabled={busy || !contacts.data || (!text.trim() && !file)}
+        >
+          {busy ? "Posting..." : "Post"}
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
+export default function StatusPage() {
+  const { me } = useSession();
+  const client = useQueryClient();
+  const stories = useQuery({ queryKey: ["status"], queryFn: StatusService.list });
+  const [composing, setComposing] = useState(false);
+  const [viewing, setViewing] = useState<Story>();
+  const all = stories.data ?? [];
+  const mine = all.filter((s) => s.userId === me.id);
+  const others = all.filter((s) => s.userId !== me.id);
+
   const open = (story: Story) => {
     setViewing(story);
-    if (!story.viewed) {
+    if (!story.viewed && story.userId !== me.id) {
       void StatusService.view(story.id).then(() =>
         client.invalidateQueries({ queryKey: ["status"] }),
       );
     }
   };
 
-  return (
-    <main className="flex-1 overflow-y-auto bg-panel">
-      <div className="mx-auto flex max-w-2xl flex-col gap-3 p-6">
-        <h1 className="text-xl font-semibold">Status</h1>
-        <form
-          onSubmit={post}
-          className="flex flex-col gap-2 rounded-lg border border-line p-3"
+  const row = (story: Story, label: string) => (
+    <button
+      key={story.id}
+      onClick={() => open(story)}
+      className="row !px-5"
+    >
+      <span
+        className={`rounded-full border-2 p-0.5 ${story.viewed || story.userId === me.id ? "border-muted/50" : "border-accent"}`}
+      >
+        <Avatar name={story.user.name} src={story.user.avatar} />
+      </span>
+      <span>
+        <span className="block">{label}</span>
+        <span className="text-sm text-muted">{time(story.createdAt)}</span>
+      </span>
+    </button>
+  );
+
+  const section = (title: string, items: Story[]) =>
+    items.length > 0 && (
+      <>
+        <p className="px-6 py-3 text-sm text-accent">{title}</p>
+        {items.map((s) => row(s, s.user.name))}
+      </>
+    );
+
+  const list = (
+    <Column
+      title="Status"
+      actions={
+        <button
+          className="icon-btn"
+          title="New status"
+          onClick={() => setComposing(true)}
         >
-          <textarea
-            className="field"
-            placeholder="Share an update. It disappears after 24 hours."
-            maxLength={1000}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <input
-            ref={picker}
-            type="file"
-            accept="image/*,video/*"
-            className="text-sm"
-            onChange={(e) => setFile(e.target.files?.[0])}
-          />
-          <button
-            className="btn self-end"
-            disabled={busy || !contacts.data || (!text.trim() && !file)}
-          >
-            {busy ? "Posting..." : "Post"}
-          </button>
-        </form>
-        {stories.data?.length === 0 && (
-          <p className="text-sm text-muted">No status updates right now</p>
-        )}
-        {stories.data?.map((story) => (
-          <button
-            key={story.id}
-            onClick={() => open(story)}
-            className="flex items-center gap-3 rounded-lg border border-line p-3 text-left"
-          >
-            <span
-              className={`rounded-full border-2 p-0.5 ${story.viewed || story.userId === me.id ? "border-line" : "border-accent"}`}
-            >
-              <Avatar name={story.user.name} src={story.user.avatar} />
-            </span>
+          <FaPlus size={18} />
+        </button>
+      }
+    >
+      <div className="scroll">
+        {mine.length === 0 ? (
+          <button className="row !px-5" onClick={() => setComposing(true)}>
+            <Avatar name={me.name} src={me.avatar} />
             <span>
-              <span className="block font-medium">
-                {story.userId === me.id ? "My status" : story.user.name}
-              </span>
-              <span className="text-xs text-muted">
-                {time(story.createdAt)}
+              <span className="block">Add status</span>
+              <span className="text-sm text-muted">
+                Disappears after 24 hours
               </span>
             </span>
           </button>
-        ))}
+        ) : (
+          mine.map((s) => row(s, "My status"))
+        )}
+        {section(
+          "Recent updates",
+          others.filter((s) => !s.viewed),
+        )}
+        {section(
+          "Viewed updates",
+          others.filter((s) => s.viewed),
+        )}
       </div>
+    </Column>
+  );
+
+  return (
+    <>
+      <Panes side={list}>
+        <EmptyState
+          icon={<FaCircleNotch size={90} />}
+          title="Status"
+          text="Share photos, videos and text that disappear after 24 hours. Only your contacts can see them."
+        />
+      </Panes>
+      {composing && <Composer onClose={() => setComposing(false)} />}
       {viewing && (
         <Viewer story={viewing} onClose={() => setViewing(undefined)} />
       )}
-    </main>
+    </>
   );
 }

@@ -64,7 +64,9 @@ export default function Attachment({
         ) : (
           <p className="text-sm text-muted">Decrypting image...</p>
         ))}
-      {type === "AUDIO" && url && <audio controls src={url} />}
+      {type === "AUDIO" && url && (
+        <audio controls src={url} className="h-10 w-64 max-w-full" />
+      )}
       {type === "VIDEO" &&
         (url ? (
           <video controls autoPlay src={url} className="max-h-72 rounded-lg" />
@@ -74,11 +76,11 @@ export default function Attachment({
           </button>
         ))}
       <button
-        className="flex items-center gap-2 text-left text-xs text-muted"
+        className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-60 rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1"}`}
         onClick={download}
       >
-        {type === "FILE" && <FaFile />}
-        <span className="max-w-60 truncate">{file.name}</span>
+        {type === "FILE" && <FaFile size={22} />}
+        <span className="max-w-48 flex-1 truncate">{file.name}</span>
         <span>{Math.max(1, Math.round(file.size / 1024))} KB</span>
         <FaDownload />
       </button>

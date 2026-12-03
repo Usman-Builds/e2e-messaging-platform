@@ -64,14 +64,14 @@ export default function UsernamePage() {
   return (
     // signed in, but a username is not required yet
     <AuthGuard>
-      <div className="flex flex-col items-center justify-center min-h-screen w-screen bg-black text-white px-4 sm:px-6">
+      <div className="auth-page">
         <h1 className={`text-4xl sm:text-5xl font-bold mb-8 ${irishGrover.className}`}>
           Privy
         </h1>
 
         <form
           onSubmit={handleSubmit}
-          className="w-full max-w-sm bg-white/5 border border-white/10 rounded-xl p-6 backdrop-blur-md flex flex-col gap-4"
+          className="auth-card"
         >
           <h2 className="text-xl font-semibold text-center mb-2">
             Choose your username
@@ -85,15 +85,15 @@ export default function UsernamePage() {
               setUsername(e.target.value.toLowerCase());
               setAvailable(null);
             }}
-            className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="field"
           />
 
           {/* 🔥 Availability feedback */}
           {username.length >= 3 && (
             <p className="text-sm text-center">
-              {checking && <span className="text-white/50">Checking...</span>}
+              {checking && <span className="text-muted">Checking...</span>}
               {!checking && available === true && (
-                <span className="text-emerald-500">Username available</span>
+                <span className="text-accent">Username available</span>
               )}
               {!checking && available === false && (
                 <span className="text-red-500">Username already taken</span>
@@ -104,12 +104,12 @@ export default function UsernamePage() {
           <button
             type="submit"
             disabled={loading || !available}
-            className="px-4 py-2 rounded-lg bg-emerald-500/80 hover:bg-emerald-500 font-semibold text-white disabled:opacity-50"
+            className="btn"
           >
             {loading ? "Saving..." : "Continue"}
           </button>
 
-          <p className="text-white/50 text-xs text-center">
+          <p className="text-muted text-xs text-center">
             You can change this later in your profile
           </p>
         </form>

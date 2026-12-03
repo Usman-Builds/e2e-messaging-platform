@@ -15,10 +15,11 @@ export function MenuItem({
 }) {
   return (
     <button
-      className={`row text-sm ${danger ? "text-red-500" : ""}`}
+      type="button"
+      className={`row !py-2.5 text-sm ${danger ? "text-red-500" : ""}`}
       onClick={onClick}
     >
-      {icon}
+      {icon && <span className="text-muted">{icon}</span>}
       <span>{label}</span>
     </button>
   );
@@ -30,11 +31,17 @@ export default function Menu({
   label,
   children,
   up,
+  alignLeft,
+  className = "icon-btn",
 }: {
   icon: ReactNode;
   label: string;
   children: ReactNode;
+  /** open above the button */
   up?: boolean;
+  /** grow rightwards from the button */
+  alignLeft?: boolean;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -51,7 +58,7 @@ export default function Menu({
     <div ref={ref} className="relative">
       <button
         type="button"
-        className="icon-btn"
+        className={`${className} ${open ? "!opacity-100" : ""}`}
         title={label}
         aria-label={label}
         aria-expanded={open}
@@ -61,7 +68,7 @@ export default function Menu({
       </button>
       {open && (
         <div
-          className={`absolute right-0 z-30 w-56 overflow-hidden rounded-lg border border-line bg-panel text-fg shadow-lg ${up ? "bottom-10" : "top-10"}`}
+          className={`absolute z-40 w-56 overflow-hidden rounded-lg bg-panel py-1 text-fg shadow-[0_2px_16px_rgba(0,0,0,0.35)] dark:bg-header ${up ? "bottom-full mb-1" : "top-full mt-1"} ${alignLeft ? "left-0" : "right-0"}`}
           onClick={() => setOpen(false)}
         >
           {children}

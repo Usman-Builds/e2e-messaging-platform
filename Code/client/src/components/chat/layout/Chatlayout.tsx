@@ -1,21 +1,15 @@
-import ChatSidebar from './ChatSidebar';
+"use client";
 
-export default function ChatLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+import { usePathname } from "next/navigation";
+import { ReactNode } from "react";
+import Panes from "../../ui/Panes";
+import ChatSidebar from "./ChatSidebar";
+
+export default function ChatLayout({ children }: { children: ReactNode }) {
+  const open = usePathname() !== "/chats";
   return (
-    
-      <div className="flex flex-1 overflow-hidden">
-        
-        {/* Contacts sidebar */}
-        <ChatSidebar />
-
-        {/* Main content */}
-        <main className="flex min-w-0 flex-1 flex-col bg-panel">
-          {children}
-        </main>
-      </div>
+    <Panes side={<ChatSidebar />} open={open}>
+      {children}
+    </Panes>
   );
 }

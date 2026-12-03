@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Irish_Grover } from "next/font/google";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FaBell } from "react-icons/fa";
@@ -11,8 +10,6 @@ import { NotificationsService } from "@/src/services/misc.service";
 import type { AppNotification } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Modal from "../ui/Modal";
-
-const irishGrover = Irish_Grover({ subsets: ["latin"], weight: "400" });
 
 const texts: Record<string, string> = {
   MESSAGE: "sent you a message",
@@ -24,7 +21,7 @@ const texts: Record<string, string> = {
   STATUS: "posted a status",
 };
 
-export default function Header() {
+export default function Notifications() {
   const { me } = useSession();
   const router = useRouter();
   const client = useQueryClient();
@@ -63,16 +60,16 @@ export default function Header() {
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-4">
-      <h1 className={`text-2xl text-accent ${irishGrover.className}`}>Privy</h1>
+    <>
       <button
         className="icon-btn relative"
+        title="Notifications"
         aria-label="Notifications"
         onClick={() => setOpen(true)}
       >
-        <FaBell />
+        <FaBell size={19} />
         {unread > 0 && (
-          <span className="absolute right-0 top-0 rounded-full bg-red-500 px-1.5 text-[10px] text-white">
+          <span className="absolute right-0 top-0 min-w-[18px] rounded-full bg-badge px-1 text-center text-[11px] font-semibold leading-[18px] text-white dark:text-[#111b21]">
             {unread}
           </span>
         )}
@@ -91,7 +88,7 @@ export default function Header() {
             <button
               key={n.id}
               onClick={() => follow(n)}
-              className={`rounded-lg border p-2 text-left text-sm ${n.readAt ? "border-line text-muted" : "border-accent"}`}
+              className={`rounded-lg px-3 py-2 text-left text-sm hover:bg-hover ${n.readAt ? "text-muted" : "bg-active font-medium"}`}
             >
               <p>{describe(n)}</p>
               <p className="text-xs text-muted">{time(n.createdAt)}</p>
@@ -99,6 +96,6 @@ export default function Header() {
           ))}
         </Modal>
       )}
-    </header>
+    </>
   );
 }

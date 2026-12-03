@@ -20,22 +20,22 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[85vh] w-full max-w-md flex-col rounded-xl border border-line bg-panel text-fg shadow-xl"
+        className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-panel text-fg shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-semibold">{title}</h2>
+        <div className="flex items-center gap-3 px-3 py-3">
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <FaTimes />
           </button>
+          <h2 className="text-lg">{title}</h2>
         </div>
-        <div className="flex flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex flex-col gap-3 overflow-y-auto px-5 pb-5">
           {children}
         </div>
       </div>

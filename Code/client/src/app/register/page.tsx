@@ -50,7 +50,7 @@ export default function RegisterPage() {
 
   return (
     <PublicPageGuard>
-      <div className="flex flex-col items-center justify-center min-h-screen w-screen bg-black text-white px-4 sm:px-6">
+      <div className="auth-page">
         {/* Logo */}
         <h1
           className={`text-4xl sm:text-5xl font-bold mb-8 ${irishGrover.className}`}
@@ -61,7 +61,7 @@ export default function RegisterPage() {
         {/* Register Form */}
         <form
           onSubmit={handleSubmit}
-          className="w-full max-w-sm bg-white/5 border border-white/10 rounded-xl p-6 backdrop-blur-md flex flex-col gap-4"
+          className="auth-card"
         >
           <input
             name="name"
@@ -69,7 +69,7 @@ export default function RegisterPage() {
             placeholder="Name"
             value={form.name}
             onChange={handleChange}
-            className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="field"
           />
 
           <input
@@ -78,7 +78,7 @@ export default function RegisterPage() {
             placeholder="Email"
             value={form.email}
             onChange={handleChange}
-            className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="field"
           />
 
           <input
@@ -88,13 +88,13 @@ export default function RegisterPage() {
             minLength={8}
             value={form.password}
             onChange={handleChange}
-            className="px-4 py-2 rounded-lg bg-white/10 placeholder-white/50 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="field"
           />
 
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2 rounded-lg bg-emerald-500/80 hover:bg-emerald-500 font-semibold text-white disabled:opacity-50"
+            className="btn"
           >
             {loading ? "Registering..." : "Register"}
           </button>
@@ -103,17 +103,17 @@ export default function RegisterPage() {
           <button
             type="button"
             onClick={handleGoogle}
-            className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 font-semibold text-white mt-2"
+            className="btn-ghost mt-2 flex items-center justify-center gap-2 !text-fg"
           >
             <FcGoogle size={20} />
             Continue with Google
           </button>
 
-          <p className="text-white/70 text-sm text-center mt-2">
+          <p className="text-muted text-sm text-center mt-2">
             Already have an account?{" "}
             <Link
               href="/login"
-              className="text-emerald-500 hover:text-emerald-400 font-semibold"
+              className="font-semibold text-accent hover:underline"
             >
               Login
             </Link>

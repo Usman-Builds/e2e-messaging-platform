@@ -1,19 +1,23 @@
 import Image from "next/image";
+import { FaUser, FaUsers } from "react-icons/fa";
 
-const sizes = { sm: 32, md: 40, lg: 56, xl: 96 };
+const sizes = { sm: 36, md: 49, lg: 64, xl: 200 };
 
 export default function Avatar({
   src,
   name,
   size = "md",
   online,
+  group,
 }: {
   src?: string | null;
   name: string;
   size?: keyof typeof sizes;
   online?: boolean;
+  group?: boolean;
 }) {
   const dimension = sizes[size];
+  const Placeholder = group ? FaUsers : FaUser;
   return (
     <div
       className="relative shrink-0"
@@ -31,16 +35,20 @@ export default function Avatar({
         />
       ) : (
         <div
-          className="flex h-full w-full select-none items-center justify-center rounded-full bg-accent font-semibold text-white"
-          style={{ fontSize: dimension / 2.5 }}
+          role="img"
+          aria-label={name}
+          className="flex h-full w-full items-end justify-center overflow-hidden rounded-full bg-[#dfe5e7] text-white dark:bg-[#6a7175] dark:text-[#cfd4d6]"
         >
-          {name.charAt(0).toUpperCase()}
+          <Placeholder
+            size={dimension * (group ? 0.65 : 0.7)}
+            className={group ? "mb-[18%]" : ""}
+          />
         </div>
       )}
       {online && (
         <span
           title="online"
-          className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-panel bg-green-400"
+          className="absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-panel bg-badge"
         />
       )}
     </div>

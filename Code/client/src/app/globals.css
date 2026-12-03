@@ -4,42 +4,69 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f9fafb;
+  --bg: #f0f2f5;
   --panel: #ffffff;
-  --fg: #111827;
-  --muted: #6b7280;
-  --line: #e5e7eb;
-  --accent: #16a34a;
-  --bubble-in: #e5e7eb;
-  --bubble-out: #d1fae5;
+  --header: #f0f2f5;
+  --fg: #111b21;
+  --muted: #667781;
+  --line: #e9edef;
+  --accent: #00a884;
+  --badge: #25d366;
+  --hover: #f5f6f6;
+  --active: #f0f2f5;
+  --input: #ffffff;
+  --chat: #efeae2;
+  --doodle: rgba(17, 27, 33, 0.07);
+  --bubble-in: #ffffff;
+  --bubble-out: #d9fdd3;
+  --notice: #ffeecd;
+  --notice-fg: #54656f;
 }
 
 .dark {
-  --bg: #111827;
-  --panel: #1f2937;
-  --fg: #f9fafb;
-  --muted: #9ca3af;
-  --line: #374151;
-  --accent: #15803d;
-  --bubble-in: #374151;
-  --bubble-out: #065f46;
+  --bg: #202c33;
+  --panel: #111b21;
+  --header: #202c33;
+  --fg: #e9edef;
+  --muted: #8696a0;
+  --line: #222d34;
+  --accent: #00a884;
+  --badge: #00a884;
+  --hover: #202c33;
+  --active: #2a3942;
+  --input: #2a3942;
+  --chat: #0b141a;
+  --doodle: rgba(233, 237, 239, 0.045);
+  --bubble-in: #202c33;
+  --bubble-out: #005c4b;
+  --notice: #182229;
+  --notice-fg: #ffd279;
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-panel: var(--panel);
+  --color-header: var(--header);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
+  --color-badge: var(--badge);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-input: var(--input);
+  --color-chat: var(--chat);
   --color-bubble-in: var(--bubble-in);
   --color-bubble-out: var(--bubble-out);
+  --color-notice: var(--notice);
+  --color-notice-fg: var(--notice-fg);
   --color-text-muted: var(--muted);
 }
 
 body {
-  background: var(--bg);
+  background: var(--panel);
   color: var(--fg);
+  font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 
 button:not(:disabled) {
@@ -48,21 +75,85 @@ button:not(:disabled) {
 
 @layer components {
   .field {
-    @apply w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-accent;
+    @apply w-full rounded-lg border border-transparent bg-bg px-3 py-2 text-sm text-fg outline-none placeholder:text-muted focus:border-accent;
   }
   .btn {
-    @apply rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-50;
+    @apply rounded-full bg-accent px-5 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-50;
   }
   .btn-ghost {
-    @apply rounded-lg border border-line px-4 py-2 text-sm text-fg transition hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10;
+    @apply rounded-full border border-line px-5 py-2 text-sm text-accent transition hover:bg-hover disabled:opacity-50;
   }
   .btn-danger {
-    @apply rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-500 disabled:opacity-50;
+    @apply rounded-full bg-red-500 px-5 py-2 text-sm font-medium text-white transition hover:bg-red-600 disabled:opacity-50;
   }
   .icon-btn {
-    @apply rounded-full p-2 transition hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10;
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10;
   }
   .row {
-    @apply flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-black/5 dark:hover:bg-white/5;
+    @apply flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-hover;
   }
+  .scroll {
+    @apply min-h-0 flex-1 overflow-y-auto;
+  }
+  .auth-page {
+    @apply flex min-h-dvh w-full flex-col items-center px-4 pb-8 pt-16 text-fg;
+    background: linear-gradient(var(--accent) 222px, var(--chat) 222px);
+  }
+  .auth-page > h1 {
+    @apply text-white;
+  }
+  .auth-card {
+    @apply flex w-full max-w-sm flex-col gap-4 rounded-lg bg-panel p-8 shadow-xl;
+  }
+}
+
+/* thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(134, 150, 160, 0.35) transparent;
+}
+
+/* the doodle backdrop behind conversations; the artwork only supplies a shape */
+.wallpaper {
+  position: relative;
+  background: var(--chat);
+}
+.wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--doodle);
+  mask: url("/doodle.svg") repeat;
+  mask-size: 320px;
+}
+
+/* the small corner on the first bubble of a run */
+.tail-in,
+.tail-out {
+  position: relative;
+}
+.tail-in::after,
+.tail-out::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 13px;
+}
+.tail-in {
+  border-top-left-radius: 0 !important;
+}
+.tail-in::after {
+  left: -8px;
+  background: var(--bubble-in);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.tail-out {
+  border-top-right-radius: 0 !important;
+}
+.tail-out::after {
+  right: -8px;
+  background: var(--bubble-out);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
 }
