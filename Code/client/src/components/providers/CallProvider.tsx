@@ -25,6 +25,7 @@ import { CallsService } from "@/src/services/misc.service";
 import type { Call, Chat } from "@/src/types/api";
 import { useSession } from "./E2EProvider";
 import { useRealtime } from "./RealtimeProvider";
+import Avatar from "../ui/Avatar";
 
 type Signal =
   | { kind: "ready" }
@@ -79,6 +80,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const candidates = useRef<RTCIceCandidateInit[]>([]);
   // signals are handled one at a time, in arrival order
   const queue = useRef(Promise.resolve());
+  const starting = useRef(false);
 
   useEffect(() => {
     activeRef.current = active;
@@ -123,15 +125,21 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     [keyring, socket],
   );
 
+  /** Everything slow, including the permission prompt, ahead of `connect`. */
+  const prepare = useCallback(async (video: boolean) => {
+    const ice = await CallsService.iceServers();
+    const media = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video,
+    });
+    return { ice, media };
+  }, []);
+
   const connect = useCallback(
-    async (call: Call) => {
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: call.type === "VIDEO",
-      });
+    (call: Call, { ice, media }: Awaited<ReturnType<typeof prepare>>) => {
       localRef.current = media;
       setLocal(media);
-      const connection = new RTCPeerConnection(await CallsService.iceServers());
+      const connection = new RTCPeerConnection(ice);
       media.getTracks().forEach((t) => connection.addTrack(t, media));
       connection.onicecandidate = (e) => {
         if (e.candidate) {
@@ -155,9 +163,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     async (chat: Chat, type: "voice" | "video") => {
-      if (activeRef.current) return;
+      if (activeRef.current || starting.current) return;
+      starting.current = true;
+      let prepared: Awaited<ReturnType<typeof prepare>> | undefined;
+      let placed = false;
       try {
         await keyring.current(chat.id);
+        // the other side must not ring until we can take their answer
+        prepared = await prepare(type === "video");
+        // someone called us while the permission prompt was open
+        if (activeRef.current) return;
         const call = await CallsService.start(type, chat.id);
         const next: Active = {
           call,
@@ -166,13 +181,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         };
         activeRef.current = next;
         setActive(next);
-        await connect(call);
+        placed = true;
+        connect(call, prepared);
       } catch (err) {
         toast.error(errorMessage(err, "Could not start the call"));
-        void hangUp();
+        if (placed) void hangUp();
+      } finally {
+        if (!placed) prepared?.media.getTracks().forEach((t) => t.stop());
+        starting.current = false;
       }
     },
-    [connect, hangUp, keyring, me.id],
+    [prepare, connect, hangUp, keyring, me.id],
   );
 
   const accept = async () => {
@@ -180,7 +199,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     try {
       setActive({ ...active, state: "connecting" });
       activeRef.current = { ...active, state: "connecting" };
-      await connect(active.call);
+      connect(active.call, await prepare(active.call.type === "VIDEO"));
       await CallsService.act(active.call.id, "answer");
       await send(active.call, { kind: "ready" });
     } catch (err) {
@@ -188,6 +207,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       void hangUp();
     }
   };
+
+  // tells the server this side is still here, so it can end abandoned calls
+  const heldCall =
+    active && active.state !== "incoming" ? active.call.id : undefined;
+  useEffect(() => {
+    if (!socket || heldCall === undefined) return;
+    const report = () => socket.emit("call:alive", { callId: heldCall });
+    report();
+    const timer = setInterval(report, 10_000);
+    return () => clearInterval(timer);
+  }, [socket, heldCall]);
 
   useEffect(() => {
     if (!socket) return;
@@ -292,34 +322,64 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     <CallContext.Provider value={{ start }}>
       {children}
       {active && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
-          <div className="flex w-full max-w-lg flex-col items-center gap-4 rounded-xl bg-panel p-6">
-            <h2 className="text-lg font-semibold">{active.name}</h2>
-            <p className="text-sm text-muted">{labels[active.state]}</p>
-            <div className={video ? "relative w-full" : "hidden"}>
-              <Video stream={remote} className="w-full rounded-lg bg-black" />
-              <Video
-                muted
-                stream={local}
-                className="absolute bottom-2 right-2 w-28 rounded-lg border border-line bg-black"
-              />
+        <div className="dark fixed inset-0 z-[60] flex items-center justify-center bg-black/80 sm:p-6">
+          <div className="relative flex h-full w-full max-w-3xl flex-col items-center overflow-hidden bg-[#0b141a] text-[#e9edef] sm:h-[600px] sm:rounded-2xl">
+            <div className="z-10 flex flex-col items-center gap-1 pt-8 text-center drop-shadow">
+              <h2 className="text-2xl">{active.name}</h2>
+              <p className="text-sm text-muted">{labels[active.state]}</p>
             </div>
-            <div className="flex gap-3">
+            {video ? (
+              <>
+                <Video
+                  stream={remote}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+                <Video
+                  muted
+                  stream={local}
+                  className="absolute bottom-28 right-4 w-36 rounded-xl bg-black shadow-lg"
+                />
+              </>
+            ) : (
+              <>
+                <div className="flex flex-1 items-center">
+                  <Avatar name={active.name} size="xl" />
+                </div>
+                {/* the other side's audio still needs an element to play it */}
+                <Video stream={remote} className="hidden" />
+              </>
+            )}
+            <div className="absolute bottom-0 flex w-full justify-center gap-8 bg-black/40 py-5">
               {active.state === "incoming" ? (
-                <button className="btn flex items-center gap-2" onClick={accept}>
-                  <FaPhone /> Accept
+                <button
+                  className="flex h-14 w-14 items-center justify-center rounded-full bg-[#00a884] text-white"
+                  aria-label="Accept"
+                  title="Accept"
+                  onClick={accept}
+                >
+                  <FaPhone size={20} />
                 </button>
               ) : (
-                <button className="btn-ghost" onClick={toggleMute}>
-                  {muted ? <FaMicrophoneSlash /> : <FaMicrophone />}
+                <button
+                  className={`flex h-14 w-14 items-center justify-center rounded-full ${muted ? "bg-white text-black" : "bg-white/15"}`}
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  title={muted ? "Unmute" : "Mute"}
+                  onClick={toggleMute}
+                >
+                  {muted ? (
+                    <FaMicrophoneSlash size={20} />
+                  ) : (
+                    <FaMicrophone size={20} />
+                  )}
                 </button>
               )}
               <button
-                className="btn-danger flex items-center gap-2"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white"
+                aria-label={active.state === "incoming" ? "Reject" : "End"}
+                title={active.state === "incoming" ? "Reject" : "End"}
                 onClick={hangUp}
               >
-                <FaPhoneSlash />
-                {active.state === "incoming" ? "Reject" : "End"}
+                <FaPhoneSlash size={22} />
               </button>
             </div>
           </div>

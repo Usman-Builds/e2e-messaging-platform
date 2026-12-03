@@ -12,11 +12,17 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
 
 export const RING_TIMEOUT_MS = 60_000;
+// clients report every 10s; the margin covers throttled tabs and short outages
+export const ABANDON_TIMEOUT_MS = 90_000;
 const ACTIVE: CallStatus[] = ['RINGING', 'ONGOING'];
 
 /** Call records and signalling. Audio and video flow peer to peer. */
 @Injectable()
 export class CallsService {
+  private readonly bootedAt = Date.now();
+  /** When each side of a call last reported in, keyed by call and user. */
+  private readonly seen = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
@@ -90,6 +96,10 @@ export class CallsService {
       data,
     });
     if (!count) throw new BadRequestException('The call has already changed');
+    if (!ACTIVE.includes(data.status)) {
+      this.seen.delete(`${call.id}:${call.callerId}`);
+      this.seen.delete(`${call.id}:${call.calleeId}`);
+    }
     const updated = { ...call, ...data };
     this.realtime.emitToUsers(
       [call.callerId, call.calleeId],
@@ -139,6 +149,41 @@ export class CallsService {
     for (const call of calls) {
       await this.transition(call, ['RINGING'], {
         status: 'MISSED',
+        endedAt: new Date(),
+      }).catch(() => undefined);
+    }
+  }
+
+  async alive(userId: number, callId: number) {
+    const call = await this.find(userId, callId);
+    if (ACTIVE.includes(call.status)) {
+      this.seen.set(`${callId}:${userId}`, Date.now());
+    }
+  }
+
+  /**
+   * Ends answered calls that a side has dropped without hanging up (closed tab,
+   * crash, lost network), which would otherwise keep both lines busy for good.
+   */
+  async expireAbandoned(now = Date.now()) {
+    const calls = await this.prisma.call.findMany({
+      where: { status: 'ONGOING' },
+    });
+    for (const call of calls) {
+      const keys = [call.callerId, call.calleeId].map(
+        (id) => `${call.id}:${id}`,
+      );
+      // after a restart nothing has been seen yet, so allow a full timeout
+      const since = Math.max(call.answeredAt?.getTime() ?? 0, this.bootedAt);
+      if (
+        keys.every(
+          (k) => now - (this.seen.get(k) ?? since) < ABANDON_TIMEOUT_MS,
+        )
+      ) {
+        continue;
+      }
+      await this.transition(call, ['ONGOING'], {
+        status: 'ENDED',
         endedAt: new Date(),
       }).catch(() => undefined);
     }
