@@ -20,7 +20,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 2 | Prekeys for offline recipients, signed by an identity | Met (MLS key packages) | |
 | 2 | Post-quantum hybrid key exchange | Met (X-Wing suite) | |
 | 3 | Sender authentication, integrity | Met | |
-| 3 | Forward secrecy, post-compromise security | Met for messages; keys rotate on every membership change | |
+| 3 | Forward secrecy, post-compromise security | Met: message keys are used once; a device replaces its group keys on every change it makes and at least weekly while in use. A device that stays offline cannot refresh | |
 | 3 | Replay protection | Met | |
 | 3 | Detecting dropped or reordered messages | Met: per-device sequence numbers, shown as a notice | |
 | 4 | Server cannot add a hidden member or device | Met: only member-signed commits change membership, and devices must be certified by the account key | |

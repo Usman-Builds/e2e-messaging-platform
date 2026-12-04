@@ -496,3 +496,28 @@ test("group details from others are cleaned and ranked", () => {
   assert.ok(supersedes({ version: 1, official: true }, { version: 99, official: false }));
 });
 
+test("a quiet group still gets fresh keys now and then", async () => {
+  const [mo, ned] = await Promise.all(["mo", "ned"].map(account));
+  await befriend(mo, ned);
+  const [m, n] = await Promise.all([fresh(mo), fresh(ned)]);
+  const chat = (await mo.request<{ id: number }>("post", "/chats", { userId: ned.id })).id;
+  await say(m, chat, "one");
+  await n.messenger.sync();
+  const epochNow = async () => (await mo.request<{ epoch: number }>("get", `/mls/chats/${chat}`)).epoch;
+  const before = await epochNow();
+  await say(m, chat, "two");
+  assert.equal(await epochNow(), before);
+
+  const days = 8;
+  const later = new Messenger(m.api.delivery, m.vault, m.messenger.device, {
+    now: () => Date.now() + days * 86_400_000,
+  });
+  await later.send(chat, { type: "TEXT", content: { text: "a week on" } });
+  assert.equal(await epochNow(), before + 1);
+  await later.send(chat, { type: "TEXT", content: { text: "straight after" } });
+  assert.equal(await epochNow(), before + 1);
+  await n.messenger.sync();
+  assert.deepEqual((await texts(n, chat)).slice(-2), ["a week on", "straight after"]);
+  assert.deepEqual(n.errors, []);
+});
+

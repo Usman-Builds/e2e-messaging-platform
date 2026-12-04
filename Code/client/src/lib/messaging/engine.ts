@@ -58,6 +58,8 @@ import type { Vault } from "./vault.ts";
 const PREKEYS = 20;
 const PREKEYS_LOW = 10;
 const ATTEMPTS = 4;
+/** how long a device may use a group before replacing its own keys in it */
+const REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** sorts unsent messages after everything the server has ordered */
 const UNSENT = Number.MAX_SAFE_INTEGER;
 
@@ -68,6 +70,8 @@ interface Group {
   pending?: { state: Bytes; epoch: number };
   /** this device fell behind and has to be added again */
   lost?: boolean;
+  /** when this device last gave the group fresh keys of its own */
+  refreshed?: number;
   seqOut: number;
   seqIn: Record<string, number>;
 }
@@ -331,6 +335,7 @@ export class Messenger {
       state: serialize(state),
       seqOut: group?.seqOut ?? 0,
       seqIn: {},
+      refreshed: this.now(),
     });
     if (!found.keys.lastResort) await this.vault.delete("keypkg", found.ref);
     await this.remember(chatId, members(state));
@@ -375,6 +380,7 @@ export class Messenger {
     const state = deserialize(group.pending!.state);
     group.state = group.pending!.state;
     delete group.pending;
+    group.refreshed = this.now();
     await this.saveGroup(group);
     await this.remember(group.chatId, members(state), before);
     const joined = members(state).some(
@@ -736,7 +742,10 @@ export class Messenger {
       allowed,
       members(state).filter((m) => !removed.includes(m.deviceId)),
     );
-    if (!add.length && !removed.length) return false;
+    // even with nobody coming or going, fresh keys now and then mean that a key
+    // stolen from this device stops being useful
+    const due = this.now() - (group.refreshed ?? 0) > REFRESH_MS;
+    if (!add.length && !removed.length && !due) return false;
     await this.submit(group, state, add, removed);
     return true;
   }

@@ -46,7 +46,7 @@ Randomness comes from the Web Crypto generator.
 - Every chat, including one-to-one, is an MLS group. The group id is `privy:chat:<chat id>:<random>`; a welcome naming another chat is refused.
 - Devices publish single-use key packages (20, refilled below 10) and one last-resort package. Lifetime 90 days.
 - The server accepts one commit per epoch. A commit is saved locally as pending, and adopted only once the server has taken it. External commits and proposals from non-members are rejected.
-- A device adds another only if it already agrees the person belongs, or its user is adding them now. It removes devices the server reports revoked and people no longer in the chat. Every commit refreshes the committer's keys.
+- A device adds another only if it already agrees the person belongs, or its user is adding them now. It removes devices the server reports revoked and people no longer in the chat. Every commit refreshes the committer's keys; a device that has not committed to a group for seven days does so, with no other change, the next time it uses it.
 - Group state is saved before its output leaves the device. All work on a group runs under one lock per account.
 - A device that cannot apply a commit asks to be removed and added again.
 
