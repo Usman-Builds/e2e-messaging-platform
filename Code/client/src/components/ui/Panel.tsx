@@ -44,7 +44,8 @@ export function SidePanel({
   return (
     <aside
       aria-label={title}
-      className="absolute inset-0 z-20 flex flex-col border-l border-line bg-panel lg:static lg:w-[380px] lg:shrink-0"
+      // beside the conversation only where that leaves the conversation room
+      className="absolute inset-0 z-20 flex flex-col border-l border-line bg-panel min-[1180px]:static min-[1180px]:w-[380px] min-[1180px]:shrink-0"
     >
       <header className="flex h-[60px] shrink-0 items-center gap-3 bg-header px-3">
         <button className="icon-btn" onClick={onClose} aria-label="Close panel">

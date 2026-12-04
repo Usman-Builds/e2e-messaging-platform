@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FaArchive, FaBellSlash, FaChevronDown, FaThumbtack } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
@@ -28,6 +28,7 @@ function ChatRow({ chat }: { chat: Chat }) {
   const { me, messenger } = useSession();
   const { typing } = useRealtime();
   const client = useQueryClient();
+  const row = useRef<HTMLDivElement>(null);
   const active = usePathname() === `/chats/${chat.id}`;
   const last = chat.lastMessage;
   const name = chatName(chat, me.id);
@@ -58,7 +59,8 @@ function ChatRow({ chat }: { chat: Chat }) {
 
   return (
     <div
-      className={`group relative mx-2 rounded-xl ${active ? "bg-active" : "hover:bg-hover"}`}
+      ref={row}
+      className={`group relative mx-2 rounded-xl touch:select-none touch:[-webkit-touch-callout:none] ${active ? "bg-active" : "hover:bg-hover"}`}
     >
       <Link
         href={`/chats/${chat.id}`}
@@ -97,15 +99,16 @@ function ChatRow({ chat }: { chat: Chat }) {
               </span>
             )}
             {/* room for the chevron that slides in on hover */}
-            <span className="w-0 transition-all group-hover:w-5" />
+            <span className="w-0 transition-all group-hover:w-5 touch:hidden" />
           </div>
         </div>
       </Link>
       <div className="absolute bottom-2.5 right-2">
         <Menu
           label={`Options for ${name}`}
+          holdRef={row}
           icon={<FaChevronDown size={13} />}
-          className="flex h-6 w-6 items-center justify-center text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          className="flex h-6 w-6 items-center justify-center text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100 touch:pointer-events-none"
         >
           <MenuItem
             label={chat.me.archived ? "Unarchive chat" : "Archive chat"}

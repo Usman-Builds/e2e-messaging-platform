@@ -30,7 +30,7 @@ function Shell({ children }: { children: ReactNode }) {
     <E2EProvider me={user}>
       <RealtimeProvider>
         <CallProvider>
-          <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
+          <div className="flex h-dvh flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] md:flex-row">
             <AppNav hidden={inChat} />
             <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
           </div>

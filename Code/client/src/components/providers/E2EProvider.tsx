@@ -197,12 +197,12 @@ function Unlock({
           <div className="flex justify-between text-sm text-muted">
             <button
               type="button"
-              className="underline"
+              className="underline touch:py-2"
               onClick={() => setLinking(false)}
             >
               Use my passphrase instead
             </button>
-            <button type="button" className="underline" onClick={AuthService.logout}>
+            <button type="button" className="underline touch:py-2" onClick={AuthService.logout}>
               Log out
             </button>
           </div>
@@ -225,7 +225,7 @@ function Unlock({
         {exists && !resetting && (
           <button
             type="button"
-            className="text-sm underline"
+            className="text-sm underline touch:py-2"
             onClick={() => setLinking(true)}
           >
             Link from another device instead
@@ -262,7 +262,7 @@ function Unlock({
           {exists ? (
             <button
               type="button"
-              className="underline"
+              className="underline touch:py-2"
               onClick={() => setResetting(!resetting)}
             >
               {resetting ? "Back" : "Forgot passphrase?"}
@@ -270,7 +270,7 @@ function Unlock({
           ) : (
             <span />
           )}
-          <button type="button" className="underline" onClick={AuthService.logout}>
+          <button type="button" className="underline touch:py-2" onClick={AuthService.logout}>
             Log out
           </button>
         </div>

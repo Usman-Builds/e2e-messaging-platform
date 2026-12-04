@@ -12,7 +12,7 @@ export default function ToggleSwitch({ checked, onChange, disabled }: Props) {
       aria-checked={checked}
       disabled={disabled}
       onClick={onChange}
-      className="relative flex h-5 w-9 shrink-0 items-center disabled:cursor-not-allowed disabled:opacity-40"
+      className="relative flex h-5 w-9 shrink-0 items-center disabled:cursor-not-allowed disabled:opacity-40 touch:before:absolute touch:before:-inset-3"
     >
       <span
         className={`h-3.5 w-full rounded-full transition-colors ${checked ? "bg-accent/50" : "bg-muted/40"}`}

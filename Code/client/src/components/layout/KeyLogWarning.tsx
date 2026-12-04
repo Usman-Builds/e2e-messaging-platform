@@ -19,7 +19,7 @@ export default function KeyLogWarning() {
     >
       <span>{fault.data}</span>
       <button
-        className="font-semibold underline"
+        className="font-semibold underline touch:py-2"
         onClick={() => messenger.keyLog.dismiss()}
       >
         Dismiss

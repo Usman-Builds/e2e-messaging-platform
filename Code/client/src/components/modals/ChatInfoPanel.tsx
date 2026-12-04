@@ -302,16 +302,15 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
     router.push("/chats");
   };
 
-  /** Group details travel to the members as an encrypted message. */
+  /**
+   * Group details travel to the members as an encrypted message. Only what is
+   * being changed is passed: the name on screen may be a moment out of date.
+   */
   const change = (details: {
     name?: string;
     description?: string;
     avatar?: string;
-  }) =>
-    messenger.setDetails(chat.id, {
-      name: chat.name || "Group",
-      ...details,
-    });
+  }) => messenger.setDetails(chat.id, details);
 
   const changePicture = async (file: File) => {
     setUploading(true);

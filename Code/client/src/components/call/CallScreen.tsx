@@ -70,7 +70,7 @@ export function RoundButton({
   return (
     <button
       type="button"
-      className={`flex h-14 w-14 items-center justify-center rounded-full ${className}`}
+      className={`flex h-14 w-14 items-center justify-center rounded-full short:h-12 short:w-12 ${className}`}
       aria-label={label}
       title={label}
       onClick={onClick}
@@ -136,12 +136,14 @@ export default function CallScreen({
   };
 
   return (
-    <div className="dark fixed inset-0 z-[60] flex items-center justify-center bg-black/80 sm:p-6">
+    <div className="dark fixed inset-0 z-[60] flex items-center justify-center bg-black/80 sm:p-6 short:p-0">
       <div
-        className={`relative flex h-full w-full flex-col items-center overflow-hidden bg-[#0b141a] text-[#e9edef] sm:h-[680px] sm:max-h-full sm:rounded-2xl ${video ? "max-w-5xl" : "max-w-3xl"}`}
+        className={`relative flex h-full w-full flex-col items-center overflow-hidden bg-[#0b141a] text-[#e9edef] sm:h-[680px] sm:max-h-full sm:rounded-2xl short:h-full short:max-w-none short:rounded-none ${video ? "max-w-5xl" : "max-w-3xl"}`}
       >
-        <div className="z-10 flex flex-col items-center gap-1 pt-8 text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          <h2 className="text-2xl">{name}</h2>
+        <div className="z-10 flex flex-col items-center gap-1 px-4 pt-8 text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] short:gap-0 short:pt-2">
+          <h2 className="text-2xl short:max-w-[60vw] short:truncate short:text-lg">
+            {name}
+          </h2>
           <p className="text-sm text-white/70">
             {state === "connected" && connectedAt ? (
               <Elapsed since={connectedAt} />
@@ -161,7 +163,7 @@ export default function CallScreen({
         </div>
 
         {!showRemote && (
-          <div className="flex flex-1 items-center">
+          <div className="flex min-h-0 flex-1 items-center short:pb-16 short:[&>*]:scale-50">
             <Avatar name={name} size="xl" group={group} />
           </div>
         )}
@@ -177,7 +179,7 @@ export default function CallScreen({
           />
         )}
         {video && local && (
-          <div className="absolute bottom-28 right-4 w-36 sm:w-52 overflow-hidden rounded-xl bg-black shadow-lg">
+          <div className="absolute bottom-28 right-4 w-36 overflow-hidden rounded-xl bg-black shadow-lg sm:w-52 short:bottom-20 short:right-2 short:w-28">
             {/* mirrored, as people expect to see themselves */}
             <Media muted stream={local} className="w-full -scale-x-100" />
             {cameraOff && (
@@ -197,7 +199,7 @@ export default function CallScreen({
           />
         )}
 
-        <div className="absolute bottom-0 flex w-full justify-center gap-5 bg-black/40 py-5">
+        <div className="absolute bottom-0 flex w-full justify-center gap-5 bg-black/40 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 short:pb-[calc(0.5rem+env(safe-area-inset-bottom))] short:pt-2">
           {incoming ? (
             <RoundButton
               label="Accept"

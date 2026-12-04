@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   FaBan,
   FaChevronDown,
@@ -60,6 +61,7 @@ export default function MessageBubble({
   actions: MessageActions;
 }) {
   const { me } = useSession();
+  const body = useRef<HTMLDivElement>(null);
   const own = message.senderId === me.id;
   const sender = chat.participants.find((p) => p.user.id === message.senderId);
   const canModerate = chat.type === "GROUP" && chat.me.role !== "MEMBER";
@@ -92,7 +94,8 @@ export default function MessageBubble({
   return (
     <div className={`flex ${own ? "justify-end" : "justify-start"}`}>
       <div
-        className={`group relative max-w-[85%] break-words rounded-lg px-2 pb-2 pt-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] md:max-w-[65%] ${own ? "bg-bubble-out" : "bg-bubble-in"} ${first ? (own ? "tail-out" : "tail-in") : ""} ${reactions.size ? "mb-4" : ""}`}
+        ref={body}
+        className={`group relative max-w-[85%] break-words touch:select-none touch:[-webkit-touch-callout:none] rounded-lg px-2 pb-2 pt-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] lg:max-w-[65%] ${own ? "bg-bubble-out" : "bg-bubble-in"} ${first ? (own ? "tail-out" : "tail-in") : ""} ${reactions.size ? "mb-4" : ""}`}
       >
         {chat.type === "GROUP" && !own && first && (
           <p
@@ -130,7 +133,7 @@ export default function MessageBubble({
 
         {message.status === "failed" && (
           <button
-            className="mt-1 text-xs text-red-500 underline"
+            className="mt-1 text-xs text-red-500 underline touch:py-2"
             onClick={() => actions.retry(message)}
           >
             Not sent. Try again
@@ -146,7 +149,7 @@ export default function MessageBubble({
               return (
                 <button
                   key={emoji}
-                  className={`whitespace-nowrap rounded-full border bg-bubble-in px-1.5 text-xs leading-5 shadow-sm ${mine ? "border-accent" : "border-line"}`}
+                  className={`whitespace-nowrap rounded-full border bg-bubble-in px-1.5 text-xs leading-5 shadow-sm touch:px-2.5 touch:leading-6 ${mine ? "border-accent" : "border-line"}`}
                   title={names(users)}
                   onClick={() => actions.react(message, emoji, !mine)}
                 >
@@ -160,9 +163,10 @@ export default function MessageBubble({
         <div className="absolute right-1 top-1">
           <Menu
             label="Message actions"
+            holdRef={body}
             icon={<FaChevronDown size={12} />}
             alignLeft={!own}
-            className={`flex h-6 w-7 items-center justify-center rounded-md text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100 ${own ? "bg-bubble-out" : "bg-bubble-in"}`}
+            className={`flex h-6 w-7 items-center justify-center rounded-md text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100 touch:pointer-events-none ${own ? "bg-bubble-out" : "bg-bubble-in"}`}
           >
             {!message.deleted && sent && (
               <>
@@ -170,7 +174,7 @@ export default function MessageBubble({
                   {REACTIONS.map((emoji) => (
                     <button
                       key={emoji}
-                      className="text-xl transition hover:scale-125"
+                      className="text-xl transition hover:scale-125 max-md:p-1 max-md:text-3xl short:p-1 short:text-3xl md:touch:text-2xl"
                       onClick={() =>
                         actions.react(
                           message,

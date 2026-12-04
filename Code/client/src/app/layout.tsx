@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -20,6 +20,15 @@ export const metadata: Metadata = {
     "Privy is a secure end-to-end encrypted messaging platform built for private, real-time communication with strong cryptography and modern web technologies.",
 };
 
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // draw under notches; the edges are padded back where there are controls
+  viewportFit: "cover",
+  // an on-screen keyboard shrinks the page instead of covering the composer
+  interactiveWidget: "resizes-content",
+};
 
 export default function RootLayout({
   children,

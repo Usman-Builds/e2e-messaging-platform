@@ -56,7 +56,11 @@ export default function NewGroup({
 
   return (
     <Column title="New group" onBack={onBack}>
-      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+      {/* with little height the whole form scrolls, not just the member list */}
+      <form
+        onSubmit={submit}
+        className="flex min-h-0 flex-1 flex-col short:overflow-y-auto"
+      >
         <div className="flex flex-col gap-3 px-6 py-3">
           <input
             autoFocus
@@ -75,7 +79,7 @@ export default function NewGroup({
           />
         </div>
         <p className="px-6 py-2 text-sm text-accent">Add group members</p>
-        <div className="scroll">
+        <div className="scroll short:flex-none short:overflow-visible">
           {contacts.data?.map((c) => (
             <label key={c.id} className="row cursor-pointer">
               <input
@@ -95,7 +99,7 @@ export default function NewGroup({
             </label>
           ))}
         </div>
-        <div className="flex justify-center p-4">
+        <div className="flex justify-center p-4 short:sticky short:bottom-0 short:bg-panel short:p-2">
           <button
             className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white disabled:opacity-40"
             aria-label="Create group"
