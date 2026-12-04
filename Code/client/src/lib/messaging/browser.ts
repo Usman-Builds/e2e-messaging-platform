@@ -16,6 +16,10 @@ import {
 const database = (userId: number) => `privy-mls-${userId}`;
 export const fileCache = (userId: number) => `privy-files-${userId}`;
 const CURRENT = "privy-device-user";
+/** an erasure still to be finished, if the page left before it was done */
+const ERASE = "privy-erase";
+/** counts erasures, so that nothing already running can write again */
+const erasures = new Map<number, number>();
 const WRAP_CONTEXT = new TextEncoder().encode("privy:vault-key:v1");
 
 function open(userId: number) {
@@ -54,7 +58,11 @@ async function run<T>(
 
 function records(userId: number): RecordStore {
   const range = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}￿`);
+  const born = erasures.get(userId) ?? 0;
   const write = async (work: (store: IDBObjectStore) => IDBRequest) => {
+    if ((erasures.get(userId) ?? 0) !== born) {
+      throw new Error("This device has been erased");
+    }
     await run(userId, "records", "readwrite", work);
   };
   return {
@@ -97,6 +105,7 @@ async function load(userId: number, key: CryptoKey): Promise<Local | undefined> 
 
 /** The device already unlocked in this browser, if any. */
 export async function openLocal(userId: number) {
+  await finishErasing();
   const key = await meta<CryptoKey>(userId, "key");
   return key ? load(userId, key) : undefined;
 }
@@ -139,12 +148,25 @@ export async function createLocal(device: Device) {
 }
 
 export async function wipeLocal(userId: number) {
-  await globalThis.caches?.delete(fileCache(userId));
-  await new Promise<void>((resolve, reject) => {
+  erasures.set(userId, (erasures.get(userId) ?? 0) + 1);
+  localStorage.setItem(ERASE, String(userId));
+  // otherwise logging out would create an empty database to lock
+  if (localStorage.getItem(CURRENT) === String(userId)) {
+    localStorage.removeItem(CURRENT);
+  }
+  // requested at once: a deletion already asked for outlives the page
+  const deleted = new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(database(userId));
     request.onsuccess = request.onblocked = () => resolve();
     request.onerror = () => reject(request.error);
   });
+  await Promise.all([deleted, globalThis.caches?.delete(fileCache(userId))]);
+  localStorage.removeItem(ERASE);
+}
+
+export async function finishErasing() {
+  const userId = Number(localStorage.getItem(ERASE));
+  if (userId) await wipeLocal(userId);
 }
 
 /** On logout: what is stored stays unreadable until the passphrase returns. */

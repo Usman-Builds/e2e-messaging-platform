@@ -38,13 +38,14 @@ Source specs: `Documents/Features.docx`, `Documents/Endpoints.docx`.
 
 - Server: unit tests and API tests; build and lint.
 - Client: encryption and call tests, engine tests against a running API, type check, lint and production build.
-- Both apps together, against a disposable database, driven by separate headless browsers: sign-up, contacts, direct and group chat, replies, reactions, pins, stars, forwarding, deletion, scheduling, disappearing messages, images, voice notes, search, member removal, safety numbers, calls with fake media devices and matching call codes, status, notifications, theme, a second device, logout and unlock, and catching up after being away.
+- Both apps together, against a disposable database, driven by separate headless browsers: sign-up, contacts, direct and group chat, replies, reactions, pins, stars, forwarding, deletion, scheduling, disappearing messages, images, voice notes, search, member removal, safety numbers, calls with fake media devices and matching call codes, status, notifications, theme, linking a second device, logout and unlock, and catching up after being away.
 
 Not exercised against real providers: Google sign-in, browser push delivery, SMTP, Twilio and TURN. Calls were only tested between browsers on one machine.
 
 ## Known limits
 
-- Messages exist only on devices. A new device starts empty, and clearing browser data loses history.
+- Messages exist only on devices. A device added with the passphrase starts empty (linking copies history), and losing every device loses history.
+- Linking copies attachments' keys, not their files: files the server has expired cannot be opened on the new device.
 - A person with no registered device cannot be messaged until they set up encryption.
 - Scheduled messages send only while the sender's app is open.
 - A new member or device is added when someone who can add it is online.

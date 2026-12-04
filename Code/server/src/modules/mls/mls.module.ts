@@ -18,12 +18,15 @@ import { ChatsModule } from '../chats/chats.module';
 import { MediaModule } from '../media/media.module';
 import { DeliveryService } from './delivery.service';
 import { DevicesService } from './devices.service';
+import { LinksService } from './links.service';
 import {
   AckDto,
   ClaimDto,
   CommitDto,
   IdentityDto,
   KeyPackagesDto,
+  LinkBundleDto,
+  LinkRequestDto,
   MlsMessageDto,
   RegisterDeviceDto,
 } from './dto';
@@ -36,6 +39,7 @@ class MlsController {
   constructor(
     private readonly devices: DevicesService,
     private readonly delivery: DeliveryService,
+    private readonly links: LinksService,
   ) {}
 
   @Get('identity')
@@ -61,6 +65,36 @@ class MlsController {
   @Delete('devices/:id')
   revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.devices.revoke(user, id);
+  }
+
+  @Post('links')
+  requestLink(@CurrentUser() user: AuthUser, @Body() dto: LinkRequestDto) {
+    return this.links.request(user, dto);
+  }
+
+  @Get('links')
+  pendingLinks(@CurrentUser() user: AuthUser) {
+    return this.links.pending(user);
+  }
+
+  @Post('links/:id/bundle')
+  @HttpCode(200)
+  answerLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: LinkBundleDto,
+  ) {
+    return this.links.answer(user, id, dto.bundle);
+  }
+
+  @Get('links/:id')
+  collectLink(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.links.collect(user, id);
+  }
+
+  @Delete('links/:id')
+  cancelLink(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.links.cancel(user, id);
   }
 
   @Get('key-packages')
@@ -137,7 +171,7 @@ class MlsController {
 @Module({
   imports: [ChatsModule, MediaModule],
   controllers: [MlsController],
-  providers: [DevicesService, DeliveryService],
+  providers: [DevicesService, DeliveryService, LinksService],
   exports: [DevicesService, DeliveryService],
 })
 export class MlsModule {}

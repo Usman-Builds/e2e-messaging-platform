@@ -81,7 +81,13 @@ export interface FriendRequest {
 export interface AppNotification {
   id: number;
   type: string;
-  data: { chatId?: number; userId?: number; count?: number };
+  data: {
+    chatId?: number;
+    userId?: number;
+    count?: number;
+    /** of a newly added device */
+    name?: string;
+  };
   readAt: string | null;
   createdAt: string;
 }

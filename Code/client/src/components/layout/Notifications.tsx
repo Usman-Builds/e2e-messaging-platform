@@ -19,6 +19,7 @@ const texts: Record<string, string> = {
   GROUP_ADDED: "added you to a group",
   CALL: "called you",
   STATUS: "posted a status",
+  DEVICE: "A new device was added to your account",
 };
 
 export default function Notifications() {
@@ -35,6 +36,7 @@ export default function Notifications() {
   const unread = notifications.data?.unread ?? 0;
 
   const describe = (n: AppNotification) => {
+    if (n.type === "DEVICE") return `${texts.DEVICE}: ${n.data.name}`;
     const chat = chats.data?.find((c) => c.id === n.data.chatId);
     const who =
       chat?.participants.find((p) => p.user.id === n.data.userId)?.user.name ??
@@ -53,7 +55,8 @@ export default function Notifications() {
   const follow = (n: AppNotification) => {
     setOpen(false);
     void markRead([n.id]);
-    if (n.type === "STATUS") router.push("/status");
+    if (n.type === "DEVICE") router.push("/settings");
+    else if (n.type === "STATUS") router.push("/status");
     else if (n.type.startsWith("FRIEND") || !n.data.chatId) {
       router.push("/contacts");
     } else router.push(`/chats/${n.data.chatId}`);

@@ -12,7 +12,8 @@ export type NotificationType =
   | 'FRIEND_ACCEPT'
   | 'GROUP_ADDED'
   | 'CALL'
-  | 'STATUS';
+  | 'STATUS'
+  | 'DEVICE';
 
 const titles: Record<NotificationType, string> = {
   MESSAGE: 'New message',
@@ -22,6 +23,7 @@ const titles: Record<NotificationType, string> = {
   GROUP_ADDED: 'You were added to a group',
   CALL: 'Incoming call',
   STATUS: 'New status update',
+  DEVICE: 'A new device was added to your account',
 };
 
 @Injectable()

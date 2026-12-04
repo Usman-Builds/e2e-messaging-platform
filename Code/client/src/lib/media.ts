@@ -114,3 +114,18 @@ export function saveBlob(blob: Blob, name: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** Carries history between two devices of one account, as encrypted uploads. */
+export function historyTransfer(userId: number) {
+  return {
+    /** characters per part; each may take three bytes, under Cloudinary's cap */
+    limit: Math.floor(Math.min(MAX_FILE_BYTES, 8 * 1024 * 1024) / 3),
+    store: (data: Uint8Array<ArrayBuffer>) =>
+      uploadEncrypted(new Blob([data]), "history"),
+    fetch: async (file: Attachment) =>
+      new Uint8Array(
+        await (await downloadDecrypted(userId, file)).arrayBuffer(),
+      ),
+  };
+}
+

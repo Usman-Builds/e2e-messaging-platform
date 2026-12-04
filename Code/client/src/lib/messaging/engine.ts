@@ -35,6 +35,7 @@ import {
   type GroupStatus,
   httpStatus,
 } from "./api.ts";
+import { type Roster, readHistory } from "./history.ts";
 import { Trust } from "./trust.ts";
 import type {
   Content,
@@ -62,13 +63,6 @@ interface Group {
   lost?: boolean;
   seqOut: number;
   seqIn: Record<string, number>;
-}
-
-interface Roster {
-  /** people this device agrees belong in the conversation */
-  allowed: number[];
-  /** the other side of a one-to-one chat, fixed when first seen */
-  peer?: number;
 }
 
 type KeyRecord = StoredKeyPackage & { lastResort: boolean };
@@ -1019,6 +1013,11 @@ export class Messenger {
     await this.vault.delete("group", chatId);
     await this.vault.delete("chat", chatId);
     this.emit(chatId);
+  }
+
+  /** Everything another device of this account should receive. */
+  exportHistory(limit: number) {
+    return this.lock(() => readHistory(this.vault, limit, this.now()));
   }
 
   // ---------------------------------------------------------------- calls

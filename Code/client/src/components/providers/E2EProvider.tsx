@@ -29,8 +29,9 @@ import { base64 } from "@/src/lib/mls/encoding";
 import { AuthService } from "@/src/services/auth.service";
 import type { Me } from "@/src/types/api";
 import Loading from "../ui/Loading";
+import LinkThisDevice from "./LinkThisDevice";
 
-const server = serverApi(
+export const server = serverApi(
   async (method, url, data) =>
     (await apiClient.request({ method, url, data })).data,
 );
@@ -143,6 +144,8 @@ function Unlock({
   onReady: (local: Local) => Promise<void>;
 }) {
   const [resetting, setResetting] = useState(false);
+  // an existing account is joined from a trusted device unless asked otherwise
+  const [linking, setLinking] = useState(!!identity.identityKey);
   const [passphrase, setPassphrase] = useState("");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
@@ -180,6 +183,34 @@ function Unlock({
     }
   };
 
+  if (linking) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <h1 className="text-xl font-semibold">Link this device</h1>
+          <LinkThisDevice
+            api={server}
+            userId={userId}
+            identity={identity}
+            onReady={onReady}
+          />
+          <div className="flex justify-between text-sm text-muted">
+            <button
+              type="button"
+              className="underline"
+              onClick={() => setLinking(false)}
+            >
+              Use my passphrase instead
+            </button>
+            <button type="button" className="underline" onClick={AuthService.logout}>
+              Log out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-page">
       <form onSubmit={submit} className="auth-card">
@@ -189,8 +220,17 @@ function Unlock({
         <p className="text-sm text-muted">
           {creating
             ? "Choose an encryption passphrase. It protects your account key and never leaves this device. If you lose it, nobody can recover it."
-            : "Enter your encryption passphrase to use your account on this device. Messages sent before a device was added do not appear on it."}
+            : "Enter your encryption passphrase to use your account on this device. Earlier messages come across only when you link from another device."}
         </p>
+        {exists && !resetting && (
+          <button
+            type="button"
+            className="text-sm underline"
+            onClick={() => setLinking(true)}
+          >
+            Link from another device instead
+          </button>
+        )}
         {resetting && (
           <p className="text-sm text-red-500">
             Resetting creates a new account key, removes your other devices and

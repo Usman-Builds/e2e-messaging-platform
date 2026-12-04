@@ -97,6 +97,17 @@ export class Vault {
     return Promise.all(rows.map(([name, record]) => this.open<T>(name, record)));
   }
 
+  /** Like `list`, with the key of each record. */
+  async entries<T>(table: string): Promise<[string, T][]> {
+    const rows = await this.store.list(`${table}/`);
+    return Promise.all(
+      rows.map(async ([name, record]): Promise<[string, T]> => [
+        name.slice(table.length + 1),
+        await this.open<T>(name, record),
+      ]),
+    );
+  }
+
   async clear() {
     this.cache.clear();
     await this.store.clear();

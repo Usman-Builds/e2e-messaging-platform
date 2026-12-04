@@ -42,6 +42,16 @@ export class KeyPackagesDto {
   @IsOptional() @IsBase64() @MaxLength(8000) lastResort?: string;
 }
 
+export class LinkRequestDto {
+  @IsBase64() @MaxLength(4000) publicKey: string;
+  /** shows the trusted device that the key came from whoever holds the code */
+  @IsBase64() @MaxLength(128) proof: string;
+}
+
+export class LinkBundleDto {
+  @IsString() @MaxLength(60_000) bundle: string;
+}
+
 export class ClaimDto {
   @IsArray()
   @ArrayMaxSize(100)

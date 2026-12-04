@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { Irish_Grover } from "next/font/google";
 import { FcGoogle } from "react-icons/fc";
@@ -9,6 +9,7 @@ import PublicPageGuard from "@/src/components/guards/PublicGuard";
 import { notify } from "@/src/utils/toast";
 import TwoFactorForm from "@/src/components/auth/TwoFactorForm";
 import { errorMessage } from "@/src/endpoints/api";
+import { finishErasing } from "@/src/lib/messaging/browser";
 
 const irishGrover = Irish_Grover({
   subsets: ["latin"],
@@ -23,6 +24,10 @@ export default function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [challenge, setChallenge] = useState<string>();
+  // a removed device may arrive here before it had finished erasing itself
+  useEffect(() => {
+    void finishErasing();
+  }, []);
   // a full load starts with an empty cache for the new session
   const enter = () => window.location.assign("/chats");
 

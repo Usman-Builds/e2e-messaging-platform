@@ -8,6 +8,7 @@ import {
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SessionService } from '../auth/session.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { IdentityDto, KeyPackagesDto, RegisterDeviceDto } from './dto';
 
@@ -21,6 +22,7 @@ export class DevicesService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
     private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   identity(userId: number) {
@@ -99,7 +101,13 @@ export class DevicesService {
       data: { deviceId: dto.id },
     });
     if (!existing) {
-      this.realtime.emitToUser(user.id, 'device:added', { deviceId: dto.id });
+      // every device of the account hears of a new one, except the first
+      const others = await this.prisma.device.count({
+        where: { userId: user.id, revokedAt: null, id: { not: dto.id } },
+      });
+      if (others) {
+        await this.notifications.notify(user.id, 'DEVICE', { name: dto.name });
+      }
       await this.announce(user.id);
     }
     return { id: dto.id };
@@ -143,6 +151,8 @@ export class DevicesService {
     if (!device || device.userId !== user.id || device.revokedAt) {
       throw new NotFoundException('Device not found');
     }
+    // asks the device, if it is connected, to erase itself before it is cut off
+    this.realtime.emitToUser(user.id, 'device:revoked', { deviceId });
     await this.drop(deviceId);
     await this.announce(user.id);
     return { revoked: true };

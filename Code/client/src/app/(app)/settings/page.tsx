@@ -5,12 +5,14 @@ import { ReactNode, useState } from "react";
 import {
   FaBell,
   FaCog,
+  FaDesktop,
   FaKey,
   FaLock,
   FaMoon,
   FaSignOutAlt,
 } from "react-icons/fa";
 import { useSession } from "@/src/components/providers/E2EProvider";
+import LinkedDevices from "@/src/components/settings/ui/LinkedDevices";
 import NotificationSettings from "@/src/components/settings/ui/NotificationSettings";
 import PrivacySettings from "@/src/components/settings/ui/PrivacySettings";
 import SecuritySettings from "@/src/components/settings/ui/SecuritySettings";
@@ -24,6 +26,7 @@ import { AuthService } from "@/src/services/auth.service";
 
 const SECTIONS = {
   account: "Account",
+  devices: "Linked devices",
   privacy: "Privacy",
   notifications: "Notifications",
 };
@@ -48,11 +51,9 @@ export default function SettingsPage() {
         {section === "privacy" && <PrivacySettings />}
         {section !== "privacy" && (
           <div className="flex flex-col gap-4 px-4">
-            {section === "account" ? (
-              <SecuritySettings />
-            ) : (
-              <NotificationSettings />
-            )}
+            {section === "account" && <SecuritySettings />}
+            {section === "devices" && <LinkedDevices />}
+            {section === "notifications" && <NotificationSettings />}
           </div>
         )}
       </div>
@@ -70,6 +71,7 @@ export default function SettingsPage() {
           </span>
         </Link>
         {entry("account", <FaKey />, "Password, two-factor, delete account")}
+        {entry("devices", <FaDesktop />, "See, link and remove your devices")}
         {entry("privacy", <FaLock />, "Last seen, read receipts, groups")}
         {entry("notifications", <FaBell />, "Messages, groups, email and SMS")}
         <SettingItem

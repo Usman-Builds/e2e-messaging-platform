@@ -2,7 +2,7 @@
 
 Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
 
-**The app does not yet meet that document.** Messages, files, stories and call set-up now run over MLS, but device linking, in-person verification, key transparency, encrypted group details and an independent audit are still missing.
+**The app does not yet meet that document.** Messages, files, stories and call set-up run over MLS and devices are linked through one another, but in-person verification, key transparency, encrypted group details and an independent audit are still missing.
 
 ## Decisions (2026-12-04)
 
@@ -34,8 +34,11 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 7 | Safety numbers | Met | |
 | 7 | Warning when a contact's key changes | Met | |
 | 7 | Marking a contact verified, QR comparison, key transparency log | Missing | 5 |
-| 8 | Linking through a trusted device, device list, revocation, history transfer | Missing. A new device needs the passphrase and is announced in each chat, but starts without history | 4 |
-| 9 | Backup readable only with the user's secret | Met for the account key (Argon2id). There is no message backup | 4 |
+| 8 | New devices linked through a trusted device | Met: QR or typed code, approved on a signed-in device. The passphrase remains as recovery | |
+| 8 | Device list, notice when one is added | Met | |
+| 8 | Remote revocation with key rotation | Met. A revoked device is asked to erase itself, which a hostile one can ignore; for a stolen device also reset the account key | |
+| 8 | History moves device to device, encrypted | Met on linking. Attachments older than the server's 30 days are not carried over | |
+| 9 | Backup readable only with the user's secret | Met: only the account key is backed up (Argon2id). There is deliberately no message backup | |
 | 10 | Server never processes plaintext | Met | |
 | 10 | Ciphertext deleted after delivery | Met: per-device queue, deleted on acknowledgement or after 30 days. Files expire after 30 days | |
 | 11 | Push carries no message content | Met | |
@@ -60,6 +63,8 @@ Trust on first use still applies: a server that substitutes a key at the very fi
 ## How the app uses it
 
 - `client/src/lib/messaging/engine.ts` runs one device: it drains the server's queue, keeps each group in step with its chat, and holds the only copy of the messages, encrypted in IndexedDB.
+- Linking: the new device shows a random 128-bit code that never reaches the server. It authenticates the new device's fresh X-Wing key with it; the approving device answers with the account key and the history under a key derived from both. The server only relays, for ten minutes.
+- Every device holds the account key, so it can certify itself. Removing a device therefore protects against a lost session, not against someone who extracted its keys; that needs a reset.
 - Reactions, pins, deletions and receipts are encrypted application messages. Stars, "delete for me" and search are local. Disappearing messages carry their lifetime inside the encryption.
 - The server cannot add anyone. A device admits a person only if it already agrees they belong or the user adds them; anyone else listed in a chat is shown as unable to read it.
 - Scheduled messages are sent by the sender's device, so only while the app is open.
@@ -69,7 +74,6 @@ Trust on first use still applies: a server that substitutes a key at the very fi
 
 ## Remaining stages
 
-4. **Devices and backup**: linking by QR from a trusted device, device list and revocation, history transfer, message backup.
 5. **Verification**: marking contacts verified, QR safety numbers, key transparency log.
 6. **Metadata and proof**: encrypted group details, protocol description; then external audit.
 
