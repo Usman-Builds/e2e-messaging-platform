@@ -13,6 +13,7 @@ import { ContactsModule } from './modules/contacts/contacts.module';
 import { FriendModule } from './modules/friend/friend.module';
 import { KeysModule } from './modules/keys/keys.module';
 import { MediaModule } from './modules/media/media.module';
+import { MlsModule } from './modules/mls/mls.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { GatewayModule } from './modules/realtime/gateway.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
@@ -44,6 +45,7 @@ import { PrismaModule } from './prisma/prisma.module';
     MediaModule,
     ChatsModule,
     KeysModule,
+    MlsModule,
     CallsModule,
     StatusModule,
     GatewayModule,
