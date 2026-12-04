@@ -40,6 +40,7 @@ export const ENDPOINTS = {
   },
   MEDIA: {
     UPLOAD: "/media/upload",
+    PICTURE_SIGNATURE: "/media/picture-signature",
     FILE: (id: string, variant: "download" | "preview") =>
       `/media/${id}/${variant}`,
   },

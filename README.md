@@ -39,4 +39,4 @@ Each stays off until configured in the server's `.env` (see `.env.example`):
 | Calls across strict NATs | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
 | Group calls (Cloudflare Realtime SFU) | `CLOUDFLARE_SFU_APP_ID`, `CLOUDFLARE_SFU_APP_SECRET` |
 
-Profile pictures upload to Cloudinary with an unsigned preset (`Code/client/src/utils/cloudinary.ts`) and are not encrypted. Group pictures travel inside the encryption.
+Profile pictures upload to Cloudinary with a signature from the API (so they need the `CLOUDINARY_*` settings) and are not encrypted. Group pictures travel inside the encryption.
