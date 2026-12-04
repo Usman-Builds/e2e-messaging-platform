@@ -79,3 +79,13 @@ const senderColors = [
 
 /** A stable colour for each member's name in a group. */
 export const senderColor = (id: number) => senderColors[id % senderColors.length];
+
+/** Elapsed time as m:ss, or h:mm:ss from an hour. */
+export function duration(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = two(total % 60);
+  return hours ? `${hours}:${two(minutes)}:${seconds}` : `${minutes}:${seconds}`;
+}
