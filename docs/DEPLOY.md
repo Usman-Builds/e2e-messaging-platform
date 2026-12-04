@@ -6,7 +6,7 @@ Read the status in [E2EE.md](E2EE.md) before launching to real users.
 
 ## 1. Neon
 
-Create a project. Copy two connection strings:
+Create a project in the same region as the services (`render.yaml` says Singapore). Copy two connection strings:
 
 - `DATABASE_URL`: the **pooled** one. Add `&pgbouncer=true`.
 - `DIRECT_URL`: the **direct** one. Migrations run over it at each start.
@@ -29,7 +29,7 @@ Group calls: create a Realtime **SFU app** and set `CLOUDFLARE_SFU_APP_ID` and `
 
 ## 4. Render
 
-1. New, Blueprint, and select the repository.
+1. New, Blueprint, and select the repository. It creates the **Privy** project with a `production` environment holding both services.
 2. Enter the values marked `sync: false`. `FRONTEND_URL` is the web service's address and `NEXT_PUBLIC_API_URL` the API's, both without a trailing slash.
 3. `NEXT_PUBLIC_*` values are built into the web app: redeploy it after changing one.
 
