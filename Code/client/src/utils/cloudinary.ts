@@ -1,7 +1,9 @@
 // src/utils/uploadToCloudinary.ts
 
-const CLOUDINARY_UPLOAD_PRESET = 'unsigned_uploads';
-const CLOUDINARY_CLOUD_NAME = 'de9h8z5nl';
+const CLOUDINARY_UPLOAD_PRESET =
+  process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'unsigned_uploads';
+const CLOUDINARY_CLOUD_NAME =
+  process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'de9h8z5nl';
 
 export const uploadToCloudinary = async (file: File) => {
   if (!file) throw new Error("No file provided");

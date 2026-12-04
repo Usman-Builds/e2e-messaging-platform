@@ -2,10 +2,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
   StreamableFile,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { createReadStream, existsSync } from 'fs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MediaStorage, Variant } from './media.storage';
 
@@ -18,6 +18,12 @@ export class MediaService {
 
   async upload(userId: number, file?: Buffer, preview?: Buffer) {
     if (!file?.length) throw new BadRequestException('A file is required');
+    // ciphertext carries a 16 byte tag on top of the file itself
+    if (file.length > this.storage.maxBytes + 16) {
+      throw new PayloadTooLargeException(
+        `Files can be up to ${this.storage.maxBytes / 1024 / 1024} MB`,
+      );
+    }
     const id = randomUUID();
     await this.storage.save(id, file);
     if (preview?.length) await this.storage.save(id, preview, 'preview');
@@ -68,9 +74,7 @@ export class MediaService {
 
   async stream(userId: number, id: string, variant: Variant) {
     await this.requireAccess(userId, id);
-    const path = this.storage.path(id, variant);
-    if (!existsSync(path)) throw new NotFoundException('Media not found');
-    return new StreamableFile(createReadStream(path), {
+    return new StreamableFile(await this.storage.read(id, variant), {
       type: 'application/octet-stream',
     });
   }
@@ -87,8 +91,9 @@ export class MediaService {
       take: 100,
     });
     for (const { id } of rows) {
-      await this.prisma.media.deleteMany({ where: { id } });
+      // blobs first: if storage is unreachable the row stays and is retried
       await this.storage.remove(id);
+      await this.prisma.media.deleteMany({ where: { id } });
     }
   }
 }

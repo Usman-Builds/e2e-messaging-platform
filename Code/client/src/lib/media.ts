@@ -3,7 +3,9 @@ import { ENDPOINTS } from "../endpoints/endpoints";
 import type { Attachment, MessageType } from "../types/api";
 import { decryptFile, encryptFile } from "./crypto";
 
-export const MAX_FILE_BYTES = 25 * 1024 * 1024 - 1024;
+// must not exceed the server's MAX_UPLOAD_MB
+const MAX_FILE_MB = Number(process.env.NEXT_PUBLIC_MAX_FILE_MB) || 25;
+export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024 - 1024;
 
 export function typeFor(mime: string): MessageType {
   if (mime.startsWith("image/")) return "IMAGE";
@@ -35,7 +37,7 @@ export async function uploadEncrypted(
   file: Blob,
   name: string,
 ): Promise<Attachment> {
-  if (file.size > MAX_FILE_BYTES) throw new Error("Files can be up to 25 MB");
+  if (file.size > MAX_FILE_BYTES) throw new Error(`Files can be up to ${MAX_FILE_MB} MB`);
   const sealed = await encryptFile(
     await file.arrayBuffer(),
     await thumbnail(file),

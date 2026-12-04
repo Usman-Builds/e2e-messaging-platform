@@ -16,6 +16,7 @@ import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { ChatsModule } from '../chats/chats.module';
 import { CallsService } from './calls.service';
+import { iceServers } from './ice';
 
 class StartCallDto {
   @IsInt() conversationId: number;
@@ -37,24 +38,8 @@ class CallsController {
   }
 
   @Get('ice-servers')
-  iceServers() {
-    const stun =
-      this.config.get<string>('STUN_URL') || 'stun:stun.l.google.com:19302';
-    const turn = this.config.get<string>('TURN_URL');
-    return {
-      iceServers: [
-        { urls: stun },
-        ...(turn
-          ? [
-              {
-                urls: turn,
-                username: this.config.get<string>('TURN_USERNAME'),
-                credential: this.config.get<string>('TURN_CREDENTIAL'),
-              },
-            ]
-          : []),
-      ],
-    };
+  async iceServers() {
+    return { iceServers: await iceServers(this.config) };
   }
 
   @Post('voice')

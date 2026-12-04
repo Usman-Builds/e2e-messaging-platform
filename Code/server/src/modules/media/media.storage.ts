@@ -1,32 +1,120 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
+import { createReadStream, existsSync } from 'fs';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { join, resolve } from 'path';
+import { Readable } from 'stream';
 
 export type Variant = 'bin' | 'preview';
 
-/** Encrypted blobs on local disk. Ids are server-generated UUIDs. */
+const VARIANTS: Variant[] = ['bin', 'preview'];
+const MB = 1024 * 1024;
+
+interface Cloud {
+  name: string;
+  key: string;
+  secret: string;
+}
+
+/** Cloudinary signs the sorted parameters followed by the API secret. */
+export function cloudinarySignature(
+  params: Record<string, string>,
+  secret: string,
+) {
+  const joined = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('&');
+  return createHash('sha1')
+    .update(joined + secret)
+    .digest('hex');
+}
+
+/**
+ * Encrypted blobs, on local disk or as Cloudinary raw files. Ids are
+ * server-generated UUIDs and the contents are ciphertext. Reads always go
+ * through the API, which checks access first.
+ */
 @Injectable()
 export class MediaStorage {
   private readonly dir: string;
+  private readonly cloud?: Cloud;
+  readonly maxBytes: number;
 
   constructor(config: ConfigService) {
     this.dir = resolve(config.get<string>('UPLOAD_DIR') || 'uploads');
+    const name = config.get<string>('CLOUDINARY_CLOUD_NAME');
+    const key = config.get<string>('CLOUDINARY_API_KEY');
+    const secret = config.get<string>('CLOUDINARY_API_SECRET');
+    if (name && key && secret) this.cloud = { name, key, secret };
+    // Cloudinary's free plan refuses raw files above 10 MB
+    this.maxBytes =
+      Number(config.get<string>('MAX_UPLOAD_MB') || (this.cloud ? 10 : 25)) *
+      MB;
   }
 
-  path(id: string, variant: Variant = 'bin') {
+  private path(id: string, variant: Variant) {
     return join(this.dir, `${id}.${variant}`);
   }
 
+  private publicId(id: string, variant: Variant) {
+    return `privy/${id}.${variant}`;
+  }
+
+  private async call(
+    cloud: Cloud,
+    action: 'upload' | 'destroy',
+    publicId: string,
+    file?: Buffer,
+  ) {
+    const params = {
+      public_id: publicId,
+      timestamp: String(Math.floor(Date.now() / 1000)),
+    };
+    const form = new FormData();
+    for (const [k, v] of Object.entries(params)) form.append(k, v);
+    form.append('api_key', cloud.key);
+    form.append('signature', cloudinarySignature(params, cloud.secret));
+    if (file) form.append('file', new Blob([new Uint8Array(file)]), 'blob');
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${cloud.name}/raw/${action}`,
+      { method: 'POST', body: form },
+    );
+    if (!res.ok) {
+      throw new Error(`Cloudinary ${action} failed with status ${res.status}`);
+    }
+  }
+
   async save(id: string, data: Buffer, variant: Variant = 'bin') {
+    if (this.cloud) {
+      return this.call(this.cloud, 'upload', this.publicId(id, variant), data);
+    }
     await mkdir(this.dir, { recursive: true });
     await writeFile(this.path(id, variant), data);
   }
 
+  async read(id: string, variant: Variant = 'bin'): Promise<Readable> {
+    if (this.cloud) {
+      const res = await fetch(
+        `https://res.cloudinary.com/${this.cloud.name}/raw/upload/${this.publicId(id, variant)}`,
+      );
+      if (!res.ok || !res.body) throw new NotFoundException('Media not found');
+      return Readable.fromWeb(
+        res.body as Parameters<typeof Readable.fromWeb>[0],
+      );
+    }
+    const path = this.path(id, variant);
+    if (!existsSync(path)) throw new NotFoundException('Media not found');
+    return createReadStream(path);
+  }
+
   async remove(id: string) {
     await Promise.all(
-      (['bin', 'preview'] as const).map((v) =>
-        rm(this.path(id, v), { force: true }),
+      VARIANTS.map((v) =>
+        this.cloud
+          ? this.call(this.cloud, 'destroy', this.publicId(id, v))
+          : rm(this.path(id, v), { force: true }),
       ),
     );
   }
