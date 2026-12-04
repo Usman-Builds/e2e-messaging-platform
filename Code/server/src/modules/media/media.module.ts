@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  HttpCode,
   Module,
   Param,
   ParseUUIDPipe,
@@ -13,6 +14,7 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { MediaService } from './media.service';
 import { MediaStorage } from './media.storage';
 
@@ -21,7 +23,17 @@ export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 @UseGuards(JwtAuthGuard)
 @Controller('media')
 class MediaController {
-  constructor(private readonly media: MediaService) {}
+  constructor(
+    private readonly media: MediaService,
+    private readonly storage: MediaStorage,
+  ) {}
+
+  @Post('picture-signature')
+  @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  pictureSignature(@CurrentUser() user: AuthUser) {
+    return this.storage.pictureUpload(user.id);
+  }
 
   @Post('upload')
   @UseInterceptors(

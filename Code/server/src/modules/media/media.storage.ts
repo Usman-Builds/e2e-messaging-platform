@@ -1,6 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import { createReadStream, existsSync } from 'fs';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { join, resolve } from 'path';
@@ -52,6 +56,39 @@ export class MediaStorage {
     this.maxBytes =
       Number(config.get<string>('MAX_UPLOAD_MB') || (this.cloud ? 10 : 25)) *
       MB;
+  }
+
+  /**
+   * Lets one person's browser upload their profile picture, which is public and
+   * not encrypted. The signature fixes where it goes, so each account has one
+   * picture to overwrite, under a name nobody can guess from the user id.
+   */
+  pictureUpload(userId: number) {
+    if (!this.cloud) {
+      throw new ServiceUnavailableException('Profile pictures are not set up');
+    }
+    const { name, key, secret } = this.cloud;
+    const owner = createHmac('sha256', secret)
+      .update(`profile-picture:${userId}`)
+      .digest('hex')
+      .slice(0, 32);
+    const params = {
+      allowed_formats: 'jpg,jpeg,png,webp,gif',
+      invalidate: 'true',
+      overwrite: 'true',
+      public_id: `privy-pictures/${owner}`,
+      timestamp: String(Math.floor(Date.now() / 1000)),
+      // re-encoding on arrival also drops location and camera metadata
+      transformation: 'c_limit,h_640,w_640',
+    };
+    return {
+      url: `https://api.cloudinary.com/v1_1/${name}/image/upload`,
+      fields: {
+        ...params,
+        api_key: key,
+        signature: cloudinarySignature(params, secret),
+      },
+    };
   }
 
   private path(id: string, variant: Variant) {

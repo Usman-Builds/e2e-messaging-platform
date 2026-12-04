@@ -22,4 +22,8 @@ Object.assign(process.env, {
   SMTP_URL: '',
   CLOUDFLARE_TURN_KEY_ID: '',
   CLOUDFLARE_SFU_APP_ID: '',
+  // the suite must never upload to a real account
+  CLOUDINARY_CLOUD_NAME: '',
+  CLOUDINARY_API_KEY: '',
+  CLOUDINARY_API_SECRET: '',
 });

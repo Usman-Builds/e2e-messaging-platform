@@ -80,4 +80,4 @@ The server never holds a plaintext message, file or private key, and keeps no me
 - Server state, and reads from the local message store, are TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
 - The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
 - Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).
-- Profile pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.
+- Profile pictures upload unencrypted to Cloudinary with a signature from `/media/picture-signature` (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

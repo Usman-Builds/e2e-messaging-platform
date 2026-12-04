@@ -42,6 +42,25 @@ describe('MediaStorage on Cloudinary', () => {
     );
   });
 
+  it('signs one profile picture per person, and nothing else', () => {
+    const storage = new MediaStorage(cloud);
+    const { url, fields } = storage.pictureUpload(1);
+    expect(url).toBe('https://api.cloudinary.com/v1_1/demo/image/upload');
+    const { signature, api_key, ...signed } = fields;
+    expect(api_key).toBe('key');
+    expect(signature).toBe(cloudinarySignature(signed, 'secret'));
+    expect(signed.public_id).toMatch(/^privy-pictures\/[0-9a-f]{32}$/);
+    expect(signed.overwrite).toBe('true');
+    expect(storage.pictureUpload(1).fields.public_id).toBe(signed.public_id);
+    expect(storage.pictureUpload(2).fields.public_id).not.toBe(
+      signed.public_id,
+    );
+    expect(Object.values(fields)).not.toContain('secret');
+    expect(() =>
+      new MediaStorage(new ConfigService({})).pictureUpload(1),
+    ).toThrow('not set up');
+  });
+
   it('limits files to what the storage accepts', () => {
     expect(new MediaStorage(cloud).maxBytes).toBe(10 * 1024 * 1024);
     expect(new MediaStorage(new ConfigService({})).maxBytes).toBe(

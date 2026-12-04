@@ -809,6 +809,15 @@ describe('Privy API', () => {
     });
   });
 
+  describe('profile pictures', () => {
+    it('signs uploads only for signed-in people, once storage is set up', async () => {
+      await request(app.getHttpServer())
+        .post('/media/picture-signature')
+        .expect(401);
+      await api(ann).post('/media/picture-signature').expect(503);
+    });
+  });
+
   describe('group calls', () => {
     let people: User[];
     let gus: User;
@@ -941,9 +950,11 @@ describe('Privy API', () => {
         tracks: [{ mid: '../x', kind: 'audio' }],
       }).expect(400);
       await call(gus, id, 'publish', offer(['audio'])).expect(200);
-      process.env.GROUP_CALL_MAX_PARTICIPANTS = '1';
+      const limits = jest
+        .spyOn(calls(), 'limits', 'get')
+        .mockReturnValue({ participants: 1, minutes: 120 });
       await call(hal, id, 'join').expect(409);
-      delete process.env.GROUP_CALL_MAX_PARTICIPANTS;
+      limits.mockRestore();
       await call(hal, id, 'join').expect(200);
       await calls().sweep(Date.now() + 121 * 60_000);
       expect(flowing()).toBe(0);

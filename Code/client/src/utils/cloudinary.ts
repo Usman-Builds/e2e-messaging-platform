@@ -1,34 +1,25 @@
-// src/utils/uploadToCloudinary.ts
+import apiClient from "../endpoints/api";
+import { ENDPOINTS } from "../endpoints/endpoints";
 
-const CLOUDINARY_UPLOAD_PRESET =
-  process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'unsigned_uploads';
-const CLOUDINARY_CLOUD_NAME =
-  process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'de9h8z5nl';
+interface SignedUpload {
+  url: string;
+  fields: Record<string, string>;
+}
 
-export const uploadToCloudinary = async (file: File) => {
-  if (!file) throw new Error("No file provided");
-
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-
-  try {
-    const res = await fetch(
-      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-      {
-        method: "POST",
-        body: formData,
-      }
-    );
-
-    const data = await res.json();
-
-    if (!res.ok) {
-      throw new Error(data?.error?.message || "Upload failed");
-    }
-
-    return data.secure_url; // ✅ final image URL
-  } catch (err) {
-    throw err;
-  }
-};
+/**
+ * Uploads a profile picture straight to Cloudinary with a signature from the
+ * API, which holds the secret. Profile pictures are not encrypted.
+ */
+export async function uploadProfilePicture(file: File): Promise<string> {
+  const { url, fields } = (
+    await apiClient.post<SignedUpload>(ENDPOINTS.MEDIA.PICTURE_SIGNATURE)
+  ).data;
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
+  form.append("file", file);
+  // not through apiClient: our session token must not leave for another host
+  const res = await fetch(url, { method: "POST", body: form });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || "Upload failed");
+  return data.secure_url;
+}

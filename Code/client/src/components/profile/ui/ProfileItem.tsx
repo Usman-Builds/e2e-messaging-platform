@@ -13,7 +13,7 @@ import {
 import { errorMessage } from "@/src/endpoints/api";
 import { useUpdateMe } from "@/src/hooks/useUpdateMe";
 import { UserService } from "@/src/services/user.service";
-import { uploadToCloudinary } from "@/src/utils/cloudinary";
+import { uploadProfilePicture } from "@/src/utils/cloudinary";
 import { notify } from "@/src/utils/toast";
 import { useSession } from "../../providers/E2EProvider";
 import Avatar from "../../ui/Avatar";
@@ -86,7 +86,7 @@ export default function ProfileItem() {
     if (file.size > 2 * 1024 * 1024) return notify.error("Max 2MB allowed");
     setUploading(true);
     try {
-      const avatar = await uploadToCloudinary(file);
+      const avatar = await uploadProfilePicture(file);
       await update("profile", { avatar }, "Profile photo updated");
     } catch (err) {
       notify.error(errorMessage(err, "Upload failed"));
