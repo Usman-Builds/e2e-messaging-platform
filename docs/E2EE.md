@@ -2,7 +2,7 @@
 
 Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
 
-**The app does not yet meet that document.** Messages, files, stories and call set-up run over MLS and devices are linked through one another, but in-person verification, key transparency, encrypted group details and an independent audit are still missing.
+**The app does not yet meet that document.** Messages, files, stories and call set-up run over MLS, devices are linked through one another and account keys are published in a transparency log, but encrypted group details and an independent audit are still missing.
 
 ## Decisions (2026-12-04)
 
@@ -33,7 +33,8 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 6 | Group calls with SFrame | No group calls | |
 | 7 | Safety numbers | Met | |
 | 7 | Warning when a contact's key changes | Met | |
-| 7 | Marking a contact verified, QR comparison, key transparency log | Missing | 5 |
+| 7 | QR comparison and marking a contact verified | Met | |
+| 7 | Key transparency | Met in a simple form: an append-only Merkle log that every device downloads in full. No independent auditors yet | |
 | 8 | New devices linked through a trusted device | Met: QR or typed code, approved on a signed-in device. The passphrase remains as recovery | |
 | 8 | Device list, notice when one is added | Met | |
 | 8 | Remote revocation with key rotation | Met. A revoked device is asked to erase itself, which a hostile one can ignore; for a stolen device also reset the account key | |
@@ -58,7 +59,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 - Application messages are padded before encryption. The group id names the chat, so a welcome cannot be redirected.
 - The server's role is delivery: store key packages, accept at most one commit per epoch, and queue messages per device.
 
-Trust on first use still applies: a server that substitutes a key at the very first contact is caught only by comparing safety numbers, until the transparency log exists.
+A key must be in the transparency log to be accepted at first contact. Comparing safety numbers remains the only proof that does not depend on the server behaving consistently.
 
 ## How the app uses it
 
@@ -70,13 +71,13 @@ Trust on first use still applies: a server that substitutes a key at the very fi
 - Scheduled messages are sent by the sender's device, so only while the app is open.
 - Logging out discards the local storage key. The passphrase restores it, with the history.
 - Stories use a one-off key sealed to each contact's post-quantum story key, and are signed by the author's account key.
-- A changed account key raises a warning in the chat. For a verified contact nothing is shared with the new key until approved (verifying is stage 5).
+- A changed account key raises a warning in the chat. For a verified contact nothing is shared with the new key until approved.
+- Key transparency: the server appends every account key to a log hashed as in RFC 6962. Each device downloads the whole log, checks that it only grows and matches the server's root, refuses keys that are not in it, and warns if a key it does not know appears under its own account. Senders include their tree head inside encrypted messages, so a server showing two people different logs is caught when they talk. Limits: downloading the whole log suits a modest user base, a split view is only noticed between people who exchange messages, and nobody outside audits the log yet. The log keeps a user number and public key after an account is deleted.
 
 ## Remaining stages
 
-5. **Verification**: marking contacts verified, QR safety numbers, key transparency log.
 6. **Metadata and proof**: encrypted group details, protocol description; then external audit.
 
 ## Disqualifiers in the document
 
-The two the earlier scheme failed (the server could add a member, and key changes raised no warning) are closed. Trust on first use remains until the transparency log exists.
+The two the earlier scheme failed (the server could add a member, and key changes raised no warning) are closed.

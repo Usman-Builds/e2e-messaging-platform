@@ -54,6 +54,7 @@ export interface LinkRequest {
 export function serverApi(request: Request) {
   const chat = (id: number) => `/mls/chats/${id}`;
   const delivery: DeliveryApi = {
+    log: (from) => request("get", `/mls/log?from=${from}`),
     register: (device) => request("post", "/mls/devices", device),
     keyPackages: () => request("get", "/mls/key-packages"),
     publishKeyPackages: (body) => request("post", "/mls/key-packages", body),

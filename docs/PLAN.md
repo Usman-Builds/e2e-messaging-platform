@@ -51,6 +51,7 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - A new member or device is added when someone who can add it is online.
 - Timestamps, membership, message sizes (within a bucket) and who talks to whom are visible to the server.
 - `ts-mls` has had no formal security audit.
+- Every device downloads the whole key transparency log.
 - Calls are one-to-one.
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
 - The requirements in `Documents/` are not met yet; see `E2EE.md`.

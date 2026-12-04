@@ -1,4 +1,5 @@
 /** What the engine needs from the server, which only orders and relays. */
+import type { LogPage } from "./keylog.ts";
 
 export interface ChatInfo {
   id: number;
@@ -33,6 +34,8 @@ export interface Delivery {
 }
 
 export interface DeliveryApi {
+  /** the key transparency log from entry `from` on */
+  log(from: number): Promise<LogPage>;
   register(device: {
     id: string;
     name: string;

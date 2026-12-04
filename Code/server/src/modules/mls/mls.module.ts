@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  DefaultValuePipe,
   Delete,
   Get,
   HttpCode,
@@ -9,6 +10,7 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -18,6 +20,7 @@ import { ChatsModule } from '../chats/chats.module';
 import { MediaModule } from '../media/media.module';
 import { DeliveryService } from './delivery.service';
 import { DevicesService } from './devices.service';
+import { KeyLogService } from './key-log.service';
 import { LinksService } from './links.service';
 import {
   AckDto,
@@ -40,6 +43,7 @@ class MlsController {
     private readonly devices: DevicesService,
     private readonly delivery: DeliveryService,
     private readonly links: LinksService,
+    private readonly keyLog: KeyLogService,
   ) {}
 
   @Get('identity')
@@ -65,6 +69,11 @@ class MlsController {
   @Delete('devices/:id')
   revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.devices.revoke(user, id);
+  }
+
+  @Get('log')
+  log(@Query('from', new DefaultValuePipe(0), ParseIntPipe) from: number) {
+    return this.keyLog.read(from);
   }
 
   @Post('links')
@@ -171,7 +180,7 @@ class MlsController {
 @Module({
   imports: [ChatsModule, MediaModule],
   controllers: [MlsController],
-  providers: [DevicesService, DeliveryService, LinksService],
+  providers: [DevicesService, DeliveryService, LinksService, KeyLogService],
   exports: [DevicesService, DeliveryService],
 })
 export class MlsModule {}

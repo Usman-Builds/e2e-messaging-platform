@@ -197,6 +197,22 @@ test("state survives storage and members derive the same secrets", async () => {
   );
 });
 
+test("a change the server turns down leaves the saved state usable", async () => {
+  const bob = await person(2);
+  const { alice, state, states } = await group(bob);
+  const traffic = await encryptMessage(states[0], { text: "hi" });
+  const heard = await receive(state, traffic.message, alice.pins);
+  const saved = serialize(heard.state);
+  const before = Buffer.from(saved).toString("base64");
+
+  // both change the group at once, and the server takes bob's
+  await change(deserialize(saved), alice.pins, {});
+  assert.equal(Buffer.from(saved).toString("base64"), before);
+  const winner = await change(traffic.state, bob.pins, {});
+  const next = await receive(deserialize(saved), winner.commit, alice.pins);
+  assert.equal(epoch(next.state), epoch(winner.state));
+});
+
 test("safety numbers agree from both sides and differ for another key", () => {
   const a = { userId: 1, accountKey: "AAA" };
   const b = { userId: 2, accountKey: "BBB" };

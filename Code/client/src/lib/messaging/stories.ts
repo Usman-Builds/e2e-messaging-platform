@@ -79,7 +79,8 @@ export async function sealStory(
     const { id, identityKey, storyKey, storyKeySignature } = contact;
     if (!identityKey || !storyKey || !storyKeySignature) continue;
     // only a key the contact's pinned account key vouches for will do
-    if ((await trust.see(id, identityKey)).key !== identityKey) continue;
+    const pin = await trust.see(id, identityKey).catch(() => undefined);
+    if (pin?.key !== identityKey) continue;
     const vouched = verify(
       identityKey,
       storyKeyStatement(id, storyKey),

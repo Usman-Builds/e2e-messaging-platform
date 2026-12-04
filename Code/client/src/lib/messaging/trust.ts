@@ -17,11 +17,18 @@ export class Trust {
   private readonly vault: Vault;
   private readonly me: number;
   private readonly changed: () => void;
+  private readonly published: (userId: number, key: string) => Promise<boolean>;
 
-  constructor(vault: Vault, me: number, changed: () => void) {
+  constructor(
+    vault: Vault,
+    me: number,
+    changed: () => void,
+    published: (userId: number, key: string) => Promise<boolean> = async () => true,
+  ) {
     this.vault = vault;
     this.me = me;
     this.changed = changed;
+    this.published = published;
   }
 
   get(userId: number) {
@@ -35,8 +42,16 @@ export class Trust {
 
   readonly pins: PinStore = {
     get: async (userId) => (await this.get(userId))?.key,
-    set: (userId, key) => this.save({ userId, key }),
+    set: async (userId, key) => {
+      if (!(await this.published(userId, key))) {
+        throw new Error(
+          `A security key for user ${userId} is missing from the transparency log`,
+        );
+      }
+      await this.save({ userId, key });
+    },
     changed: async (userId, key) => {
+      if (!(await this.published(userId, key))) return false;
       const pin = (await this.get(userId))!;
       // a new key for our own account means this device has been replaced
       if (userId === this.me) return false;
@@ -90,3 +105,15 @@ export class Trust {
     );
   }
 }
+
+/** What one side shows for the other to scan when comparing keys in person. */
+export const safetyQr = (me: number, number: string) =>
+  `PRIVYSAFE:1:${me}:${number.replaceAll(" ", "")}`;
+
+export function checkSafetyQr(text: string, peer: number, number: string) {
+  const match = /^PRIVYSAFE:1:(\d+):(\d{60})$/.exec(text.trim());
+  // our own code, or someone else's, proves nothing about this contact
+  if (!match || Number(match[1]) !== peer) return "other";
+  return match[2] === number.replaceAll(" ", "") ? "match" : "mismatch";
+}
+

@@ -17,6 +17,7 @@ import { wipeLocal } from "@/src/lib/messaging/browser";
 import { AuthService } from "@/src/services/auth.service";
 import { ChatsService } from "@/src/services/chats.service";
 import { useSession } from "./E2EProvider";
+import KeyLogWarning from "../layout/KeyLogWarning";
 
 interface Realtime {
   socket: Socket | null;
@@ -86,6 +87,7 @@ export default function RealtimeProvider({
     const catchUp = async () => {
       await messenger.sync();
       for (const chat of await ChatsService.list()) reconcile(chat.id);
+      await messenger.checkLog();
     };
 
     // recover whatever may have been missed while disconnected
@@ -121,7 +123,7 @@ export default function RealtimeProvider({
         mark(chatId, 0, false);
         refresh(["messages", chatId]);
       }
-      refresh(["chats"], ["roster"], ["starred"]);
+      refresh(["chats"], ["roster"], ["starred"], ["safety"], ["keylog"]);
     });
     // scheduled messages leave and disappearing ones go while the app is open
     const housekeeping = setInterval(() => {
@@ -131,6 +133,15 @@ export default function RealtimeProvider({
         .catch((error) => console.warn("Messaging:", error));
     }, 3000);
 
+    const watch = setInterval(
+      () => {
+        void messenger
+          .checkLog()
+          .catch((error) => console.warn("Messaging:", error));
+      },
+      5 * 60 * 1000,
+    );
+
     // eslint-disable-next-line react-hooks/set-state-in-effect -- publishes the connection this effect owns
     setSocket(connection);
     const pending = timers.current;
@@ -138,6 +149,7 @@ export default function RealtimeProvider({
       pending.forEach(clearTimeout);
       queued.forEach(clearTimeout);
       clearInterval(housekeeping);
+      clearInterval(watch);
       unsubscribe();
       connection.disconnect();
       setSocket(null);
@@ -159,6 +171,7 @@ export default function RealtimeProvider({
   return (
     <RealtimeContext.Provider value={value}>
       {children}
+      <KeyLogWarning />
     </RealtimeContext.Provider>
   );
 }

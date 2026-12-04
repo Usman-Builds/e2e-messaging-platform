@@ -36,6 +36,7 @@ import {
   httpStatus,
 } from "./api.ts";
 import { type Roster, readHistory } from "./history.ts";
+import { KeyLog } from "./keylog.ts";
 import { Trust } from "./trust.ts";
 import type {
   Content,
@@ -106,6 +107,7 @@ const unique = <T>(values: T[]) => [...new Set(values)];
 
 export class Messenger {
   readonly trust: Trust;
+  readonly keyLog: KeyLog;
   private readonly api: DeliveryApi;
   private readonly vault: Vault;
   readonly device: Device;
@@ -125,7 +127,17 @@ export class Messenger {
     this.vault = vault;
     this.device = device;
     this.options = options;
-    this.trust = new Trust(vault, device.userId, () => this.emit());
+    this.keyLog = new KeyLog(
+      vault,
+      (from) => api.log(from),
+      () => this.emit(),
+    );
+    this.trust = new Trust(
+      vault,
+      device.userId,
+      () => this.emit(),
+      (userId, key) => this.keyLog.has(userId, key),
+    );
   }
 
   get me() {
@@ -167,6 +179,12 @@ export class Messenger {
       signatureKey: base64(this.device.signature.publicKey),
     });
     await this.lock(() => this.replenish());
+    await this.checkLog().catch((err) => this.report(err));
+  }
+
+  /** Reads what is new in the key log and watches for impersonation of us. */
+  checkLog() {
+    return this.keyLog.monitor(this.me, base64(this.device.account.publicKey));
   }
 
   private async replenish() {
@@ -435,6 +453,9 @@ export class Messenger {
     group.seqIn[sender.deviceId] = Math.max(last ?? 0, payload.seq);
 
     if (payload.t === "message") {
+      if (payload.head) {
+        await this.keyLog.compare(payload.head).catch((err) => this.report(err));
+      }
       if (await this.find(chatId, payload.id)) return;
       const sentAt = Math.min(payload.sentAt, this.now());
       const expires = payload.ttl ? sentAt + payload.ttl * 1000 : undefined;
@@ -843,6 +864,8 @@ export class Messenger {
           t: "message",
           id: message.id,
           sentAt,
+          // lets recipients check they see the same key log as we do
+          head: await this.keyLog.head(),
           type: message.type,
           content: message.content,
           replyTo: message.replyTo ?? undefined,

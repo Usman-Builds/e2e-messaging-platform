@@ -228,7 +228,9 @@ model Media {
   statuses Status[]
 }
 
-/** Lets the members of a conversation download an upload, for a limited time. */
+/**
+ * Lets the members of a conversation download an upload, for a limited time.
+ */
 model MediaGrant {
   mediaId        String
   conversationId Int
@@ -261,10 +263,10 @@ model Status {
 }
 
 model StatusKey {
-  statusId         Int
-  userId           Int
-  status           Status @relation(fields: [statusId], references: [id], onDelete: Cascade)
-  user             User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  statusId   Int
+  userId     Int
+  status     Status @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   wrappedKey String
 
   @@id([statusId, userId])
@@ -358,7 +360,9 @@ model Device {
   @@index([userId])
 }
 
-/** One-time prekeys. The last-resort one is reused only when none are left. */
+/**
+ * One-time prekeys. The last-resort one is reused only when none are left.
+ */
 model KeyPackage {
   id         Int      @id @default(autoincrement())
   deviceId   String
@@ -370,7 +374,9 @@ model KeyPackage {
   @@index([deviceId])
 }
 
-/** Which devices are leaves of a conversation's MLS group, according to its commits. */
+/**
+ * Which devices are leaves of a conversation's MLS group, according to its commits.
+ */
 model GroupDevice {
   conversationId Int
   deviceId       String
@@ -391,7 +397,9 @@ enum DeliveryKind {
   MESSAGE
 }
 
-/** Ciphertext waiting for devices; deleted once every one of them has it. */
+/**
+ * Ciphertext waiting for devices; deleted once every one of them has it.
+ */
 model Delivery {
   id             Int          @id @default(autoincrement())
   conversationId Int
@@ -423,4 +431,13 @@ model DeviceLink {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+/// Append-only: every account key ever published, in order. Rows are never
+/// changed or removed, so it deliberately has no relation to User.
+model KeyLogEntry {
+  index     Int      @id
+  userId    Int
+  key       String
+  createdAt DateTime @default(now())
 }
