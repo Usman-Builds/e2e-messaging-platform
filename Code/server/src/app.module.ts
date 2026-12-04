@@ -11,7 +11,6 @@ import { CallsModule } from './modules/calls/calls.module';
 import { ChatsModule } from './modules/chats/chats.module';
 import { ContactsModule } from './modules/contacts/contacts.module';
 import { FriendModule } from './modules/friend/friend.module';
-import { KeysModule } from './modules/keys/keys.module';
 import { MediaModule } from './modules/media/media.module';
 import { MlsModule } from './modules/mls/mls.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -44,7 +43,6 @@ import { PrismaModule } from './prisma/prisma.module';
     ContactsModule,
     MediaModule,
     ChatsModule,
-    KeysModule,
     MlsModule,
     CallsModule,
     StatusModule,

@@ -4,10 +4,8 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { useContent } from "@/src/hooks/useChats";
 import { chatName, preview, time } from "@/src/lib/format";
-import { type Hit, searchMessages } from "@/src/lib/search";
-import type { Chat } from "@/src/types/api";
+import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Modal from "../ui/Modal";
 
@@ -16,24 +14,21 @@ function Result({
   chat,
   onOpen,
 }: {
-  hit: Hit;
+  hit: Message;
   chat?: Chat;
   onOpen: () => void;
 }) {
   const { me } = useSession();
-  const content = useContent(hit.message.chatId, hit.message);
   return (
     <Link
-      href={`/chats/${hit.message.chatId}`}
+      href={`/chats/${hit.chatId}`}
       onClick={onOpen}
       className="rounded-lg border border-line p-2"
     >
       <p className="text-xs text-muted">
-        {chat ? chatName(chat, me.id) : "Chat"} · {time(hit.message.sentAt)}
+        {chat ? chatName(chat, me.id) : "Chat"} · {time(hit.sentAt)}
       </p>
-      <p className="truncate text-sm">
-        {preview(hit.message.type, content.data ?? hit.content)}
-      </p>
+      <p className="truncate text-sm">{preview(hit.type, hit.content)}</p>
     </Link>
   );
 }
@@ -45,9 +40,9 @@ export default function SearchModal({
   chats: Chat[];
   onClose: () => void;
 }) {
-  const { keyring } = useSession();
+  const { messenger } = useSession();
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Hit[]>();
+  const [hits, setHits] = useState<Message[]>();
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -56,7 +51,7 @@ export default function SearchModal({
     setBusy(true);
     try {
       const ids = chats.map((c) => c.id);
-      setHits(await searchMessages(keyring, ids, query));
+      setHits(await messenger.search(ids, query));
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -79,14 +74,14 @@ export default function SearchModal({
         </button>
       </form>
       <p className="text-xs text-muted">
-        Messages are decrypted and searched on this device.
+        Searches the messages kept on this device.
       </p>
       {hits?.length === 0 && <p className="text-sm text-muted">No matches</p>}
       {hits?.map((hit) => (
         <Result
-          key={hit.message.id}
+          key={`${hit.chatId}:${hit.id}`}
           hit={hit}
-          chat={chats.find((c) => c.id === hit.message.chatId)}
+          chat={chats.find((c) => c.id === hit.chatId)}
           onOpen={onClose}
         />
       ))}

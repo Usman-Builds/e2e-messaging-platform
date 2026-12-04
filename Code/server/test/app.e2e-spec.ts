@@ -9,7 +9,6 @@ import {
   ABANDON_TIMEOUT_MS,
   CallsService,
 } from '../src/modules/calls/calls.service';
-import { SchedulerService } from '../src/modules/scheduler/scheduler.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 interface User {
@@ -20,25 +19,17 @@ interface User {
 }
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
-const payload = (text: string, keyVersion = 1) => ({
-  ciphertext: b64(text),
-  iv: b64('123456789012'),
-  keyVersion,
+const account = (name: string) => ({
+  identityKey: b64(name),
+  backup: 'x',
+  storyKey: b64(`${name}-story`),
+  storyKeySignature: b64('signature'),
 });
-const identity = (name: string) => ({
-  publicKey: `{"kty":"EC","x":"${name}"}`,
-  encryptedPrivateKey: b64('private'),
-  privateKeyIv: b64('123456789012'),
-  privateKeySalt: b64('salt'),
-});
-const wrapped = (...users: User[]) =>
-  users.map((u) => ({ userId: u.id, wrappedKey: b64('key'), iv: b64('iv') }));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('Privy API', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
-  let scheduler: SchedulerService;
   let url: string;
   let ann: User;
   let bob: User;
@@ -113,7 +104,6 @@ describe('Privy API', () => {
     await app.listen(0);
     url = (await app.getUrl()).replace('[::1]', 'localhost');
     prisma = app.get(PrismaService);
-    scheduler = app.get(SchedulerService);
     await prisma.conversation.deleteMany();
     await prisma.user.deleteMany();
     ann = await createUser('ann');
@@ -262,29 +252,11 @@ describe('Privy API', () => {
 
   describe('chats', () => {
     let chatId: number;
-    let messageId: number;
 
-    it('opens a chat and exchanges keys', async () => {
+    it('opens a chat, with presence and typing', async () => {
       const chat = await api(ann).post('/chats', { userId: bob.id });
       expect(chat.status).toBe(201);
       chatId = chat.body.id;
-      await api(ann).put('/keys/me', identity('ann')).expect(200);
-      const early = { conversationId: chatId, version: 1, keys: wrapped(ann) };
-      await api(ann).post('/key-exchange/initiate', early).expect(400);
-      await api(bob).put('/keys/me', identity('bob')).expect(200);
-      await api(ann)
-        .post('/key-exchange/initiate', { ...early, keys: wrapped(ann, bob) })
-        .expect(201);
-      await api(bob)
-        .post('/key-exchange/confirm', { conversationId: chatId, version: 1 })
-        .expect(200);
-      const keys = await api(bob).get(`/key-exchange/${chatId}`).expect(200);
-      expect(keys.body.keys).toHaveLength(1);
-      await api(bob).get(`/keys/users/${ann.id}`).expect(200);
-      await api(cat).get(`/key-exchange/${chatId}`).expect(404);
-    });
-
-    it('sends over REST and sockets with presence and typing', async () => {
       const bobSocket = await connect(bob);
       const online = next(bobSocket, 'user:online');
       const annSocket = await connect(ann);
@@ -295,27 +267,6 @@ describe('Privy API', () => {
       const typing = next(bobSocket, 'message:typing');
       annSocket.emit('message:typing', { chatId, typing: true });
       expect((await typing).userId).toBe(ann.id);
-
-      const received = next(bobSocket, 'message:receive');
-      const notified = next(bobSocket, 'notification:new');
-      const ack = await annSocket.emitWithAck('message:send', {
-        chatId,
-        ...payload('hi bob'),
-      });
-      expect(ack.ok).toBe(true);
-      messageId = ack.data.id;
-      expect((await received).ciphertext).toBe(b64('hi bob'));
-      await notified;
-
-      const delivered = next(annSocket, 'message:delivered');
-      bobSocket.emit('message:delivered', { messageIds: [messageId] });
-      await delivered;
-      const read = next(annSocket, 'message:read');
-      bobSocket.emit('message:read', { chatId });
-      expect((await read).messageIds).toContain(messageId);
-
-      const bad = await annSocket.emitWithAck('message:send', { chatId });
-      expect(bad.ok).toBe(false);
       const offline = next(bobSocket, 'user:offline');
       annSocket.disconnect();
       await offline;
@@ -326,32 +277,7 @@ describe('Privy API', () => {
       await expect(connect({ ...ann, token: 'nope' })).rejects.toThrow();
     });
 
-    it('replies, reacts, pins, stars and forwards', async () => {
-      const reply = await api(bob)
-        .post(`/chats/${chatId}/messages/${messageId}/reply`, payload('yo'))
-        .expect(201);
-      expect(reply.body.replyTo.id).toBe(messageId);
-      const base = `/chats/${chatId}/messages/${messageId}`;
-      const reacted = await api(bob)
-        .post(`${base}/reaction`, { emoji: '👍' })
-        .expect(201);
-      expect(reacted.body.reactions).toHaveLength(1);
-      await api(bob).delete(`${base}/reaction`, { emoji: '👍' }).expect(200);
-      await api(bob).post(`/messages/${messageId}/pin`).expect(200);
-      await api(bob).post(`/messages/${messageId}/star`).expect(200);
-      expect((await api(bob).get(`/chats/${chatId}/pins`)).body).toHaveLength(
-        1,
-      );
-      expect((await api(bob).get('/messages/starred')).body).toHaveLength(1);
-      expect((await api(ann).get('/messages/starred')).body).toHaveLength(0);
-      const forwarded = await api(ann)
-        .post(`${base}/forward`, { targets: [{ chatId, ...payload('fwd') }] })
-        .expect(201);
-      expect(forwarded.body[0].forwarded).toBe(true);
-      await api(cat).post(`/messages/${messageId}/star`).expect(404);
-    });
-
-    it('lists chats and history, and sets per-user flags', async () => {
+    it('lists chats and sets per-user flags', async () => {
       await api(ann).put(`/chats/${chatId}/pin`).expect(200);
       await api(ann).put(`/chats/${chatId}/mute`).expect(200);
       await api(ann).post(`/chats/${chatId}/archive`).expect(200);
@@ -362,76 +288,11 @@ describe('Privy API', () => {
         archived: true,
       });
       await api(bob).post(`/chats/${chatId}/read`).expect(200);
-      const page = await api(bob).get(`/chats/${chatId}/messages?take=2`);
-      expect(page.body).toHaveLength(2);
-      const older = await api(bob).get(
-        `/chats/${chatId}/messages?before=${page.body[0].id}`,
-      );
-      expect(older.body).toHaveLength(1);
-      await api(ann).get(`/search?q=bob`).expect(200);
-    });
-
-    it('deletes for me or for everyone', async () => {
-      const path = `/chats/${chatId}/messages/${messageId}`;
-      await api(bob).delete(`${path}?scope=everyone`).expect(403);
-      await api(bob).delete(path).expect(200);
-      const bobs = await api(bob).get(`/chats/${chatId}/messages`);
-      expect(bobs.body.map((m: any) => m.id)).not.toContain(messageId);
-      await api(ann).delete(`${path}?scope=everyone`).expect(200);
-      const anns = await api(ann).get(`/chats/${chatId}/messages`);
-      const gone = anns.body.find((m: any) => m.id === messageId);
-      expect(gone).toMatchObject({ deleted: true, ciphertext: null });
-    });
-
-    it('releases scheduled messages and expires disappearing ones', async () => {
-      const later = new Date(Date.now() + 1000).toISOString();
-      const res = await api(ann)
-        .post(`/chats/${chatId}/schedule`, {
-          ...payload('later'),
-          scheduledFor: later,
-        })
-        .expect(201);
-      expect(res.body.sentAt).toBeNull();
-      expect(
-        (await api(ann).get(`/chats/${chatId}/schedule`)).body,
-      ).toHaveLength(1);
-      const hidden = await api(bob).get(`/chats/${chatId}/messages`);
-      expect(hidden.body.map((m: any) => m.id)).not.toContain(res.body.id);
-
+      await api(cat).post(`/chats/${chatId}/read`).expect(404);
       await api(ann)
-        .post(`/chats/${chatId}/ephemeral`, { seconds: 1 })
+        .post(`/chats/${chatId}/ephemeral`, { seconds: 60 })
         .expect(200);
-      await sleep(1200);
-      await scheduler.tick();
-      const shown = await api(bob).get(`/chats/${chatId}/messages`);
-      expect(shown.body.map((m: any) => m.id)).toContain(res.body.id);
-      await sleep(1200);
-      await scheduler.tick();
-      expect(
-        await prisma.message.findUnique({ where: { id: res.body.id } }),
-      ).toBeNull();
-      await api(ann).post(`/chats/${chatId}/ephemeral`, { seconds: null });
-    });
-
-    it('shares encrypted media only with chat members', async () => {
-      const up = await api(ann)
-        .post('/media/upload')
-        .attach('file', Buffer.from('cipher-bytes'), 'blob')
-        .attach('preview', Buffer.from('thumb'), 'preview')
-        .expect(201);
-      const id = up.body.id;
-      await api(bob).get(`/media/${id}/download`).expect(404);
-      await api(ann)
-        .post(`/chats/${chatId}/messages`, {
-          ...payload('photo'),
-          type: 'IMAGE',
-          mediaIds: [id],
-        })
-        .expect(201);
-      const file = await api(bob).get(`/media/${id}/download`).expect(200);
-      expect(Buffer.from(file.body).toString()).toBe('cipher-bytes');
-      await api(bob).get(`/media/${id}/preview`).expect(200);
-      await api(cat).get(`/media/${id}/download`).expect(404);
+      await api(ann).get(`/search?q=bob`).expect(200);
     });
 
     it('starts, answers and ends calls', async () => {
@@ -475,69 +336,19 @@ describe('Privy API', () => {
       expect(await ended).toMatchObject({ id: call.body.id, status: 'ENDED' });
       bobSocket.disconnect();
     });
-
-    it('stops messages after a block', async () => {
-      await api(bob).post(`/contacts/block/${ann.id}`).expect(200);
-      await api(ann)
-        .post(`/chats/${chatId}/messages`, payload('hello?'))
-        .expect(403);
-      await api(bob).post(`/contacts/unblock/${ann.id}`);
-      await api(ann).post('/contacts', { username: 'bob' });
-      await api(bob).post('/contacts', { username: 'ann' });
-    });
   });
 
   describe('groups', () => {
-    let groupId: number;
-
-    it('creates a group and initiates its key', async () => {
+    it('manages members, roles, muting, removal and deletion', async () => {
       await api(ann)
         .post('/groups', { name: 'x', memberIds: [999999] })
         .expect(400);
       const res = await api(ann)
         .post('/groups', { name: 'Team', memberIds: [bob.id] })
         .expect(201);
-      groupId = res.body.id;
-      await api(ann)
-        .post('/key-exchange/initiate', {
-          conversationId: groupId,
-          version: 1,
-          keys: wrapped(ann, bob),
-        })
-        .expect(201);
-      await api(bob)
-        .post(`/chats/${groupId}/messages`, payload('hi all'))
-        .expect(201);
-    });
-
-    it('forces a new key when membership changes', async () => {
-      await api(cat).put('/keys/me', identity('cat')).expect(200);
-      await api(bob)
-        .post(`/groups/${groupId}/participants`, { userId: cat.id })
-        .expect(403);
-      await api(ann)
-        .post(`/groups/${groupId}/participants`, { userId: cat.id })
-        .expect(201);
-      await api(ann)
-        .post(`/chats/${groupId}/messages`, payload('stale'))
-        .expect(409);
-      const rotation = {
-        conversationId: groupId,
-        version: 2,
-        keys: wrapped(ann, bob, cat),
-      };
-      await api(ann).post('/key-exchange/rotate', rotation).expect(201);
-      await api(ann).post('/key-exchange/rotate', rotation).expect(409);
-      await api(ann)
-        .post(`/chats/${groupId}/messages`, payload('welcome', 2))
-        .expect(201);
-      // newcomers see nothing from before they joined
-      const history = await api(cat).get(`/chats/${groupId}/messages`);
-      expect(history.body).toHaveLength(1);
-    });
-
-    it('manages roles, muting, removal and deletion', async () => {
-      const g = `/groups/${groupId}`;
+      const g = `/groups/${res.body.id}`;
+      await api(bob).post(`${g}/participants`, { userId: cat.id }).expect(403);
+      await api(ann).post(`${g}/participants`, { userId: cat.id }).expect(201);
       await api(ann).put(g, { description: 'About' }).expect(200);
       await api(ann).post(`${g}/admins/${bob.id}`).expect(200);
       await api(ann).delete(`${g}/admins/${bob.id}`).expect(200);
@@ -546,10 +357,10 @@ describe('Privy API', () => {
       await api(bob).post(`${g}/mute/${cat.id}`).expect(403);
       await api(bob).delete(`${g}/participants/${cat.id}`).expect(403);
       await api(ann).delete(`${g}/participants/${cat.id}`).expect(200);
-      await api(cat).get(`/chats/${groupId}`).expect(404);
+      await api(cat).get(`/chats/${res.body.id}`).expect(404);
       // the owner leaving hands the group to someone else
       await api(ann).delete(`${g}/participants/${ann.id}`).expect(200);
-      const chat = await api(bob).get(`/chats/${groupId}`);
+      const chat = await api(bob).get(`/chats/${res.body.id}`);
       expect(chat.body.me.role).toBe('OWNER');
       await api(bob).delete(g).expect(200);
     });
@@ -557,12 +368,19 @@ describe('Privy API', () => {
 
   describe('stories and notifications', () => {
     it('shares a story with chosen contacts', async () => {
-      const body = { ciphertext: b64('story'), iv: b64('iv') };
-      const res = await api(ann)
-        .post('/status', { ...body, keys: wrapped(ann, bob) })
-        .expect(201);
+      const body = {
+        ciphertext: b64('story'),
+        iv: b64('iv'),
+        signature: b64('signature'),
+        keys: [ann, bob].map((u) => ({ userId: u.id, wrappedKey: 'sealed' })),
+      };
+      await api(ann).post('/status', body).expect(400);
+      await api(ann).put('/mls/identity', account('ann')).expect(200);
+      const res = await api(ann).post('/status', body).expect(201);
       const seen = await api(bob).get('/status').expect(200);
       expect(seen.body).toHaveLength(1);
+      expect(seen.body[0]).toMatchObject({ key: { wrappedKey: 'sealed' } });
+      expect(seen.body[0].user.identityKey).toBe(b64('ann'));
       expect((await api(cat).get('/status')).body).toHaveLength(0);
       await api(bob).post(`/status/${res.body.id}/view`).expect(200);
       const mine = await api(ann).get('/status');
@@ -590,13 +408,6 @@ describe('Privy API', () => {
       await api(bob).get('/notifications/vapid-public-key').expect(200);
     });
 
-    it('rekeys chats when someone resets their identity', async () => {
-      const res = await api(bob).put('/keys/me', identity('bob2')).expect(200);
-      expect(res.body.replaced).toBe(true);
-      const chats = await api(ann).get('/chats');
-      expect(chats.body.some((c: any) => c.needsRekey)).toBe(true);
-    });
-
     it('deletes an account', async () => {
       await api(cat).delete('/users').expect(200);
       await api(cat).get('/users/me').expect(401);
@@ -613,9 +424,7 @@ describe('Privy API', () => {
 
     /** Registers a device for the session behind `user`. */
     async function enrol(user: User, name: string, identityKey = name) {
-      await api(user)
-        .put('/mls/identity', { identityKey: b64(identityKey), backup: 'x' })
-        .expect(200);
+      await api(user).put('/mls/identity', account(identityKey)).expect(200);
       await api(user)
         .post('/mls/devices', {
           id: device(name),
@@ -691,10 +500,7 @@ describe('Privy API', () => {
       await enrol(mia, 'mia');
       await enrol(ned, 'ned');
       // device ids cannot be claimed by someone else
-      await api(oz).put('/mls/identity', {
-        identityKey: b64('oz'),
-        backup: 'x',
-      });
+      await api(oz).put('/mls/identity', account('oz'));
       await api(oz)
         .post('/mls/devices', {
           id: device('mia'),
@@ -738,6 +544,52 @@ describe('Privy API', () => {
       await ack(ned);
       expect(await queued()).toBe(0);
       await send(oz, 1, 'outsider').expect(403);
+    });
+
+    it('shares uploads only with the conversations they were sent to', async () => {
+      const up = await api(mia)
+        .post('/media/upload')
+        .attach('file', Buffer.from('cipher-bytes'), 'blob')
+        .attach('preview', Buffer.from('thumb'), 'preview')
+        .expect(201);
+      const id = up.body.id;
+      await api(ned).get(`/media/${id}/download`).expect(404);
+      await api(ned)
+        .post(`/mls/chats/${groupId}/messages`, {
+          epoch: 1,
+          data: b64('steal'),
+          mediaIds: [id],
+        })
+        .expect(404);
+      await api(mia)
+        .post(`/mls/chats/${groupId}/messages`, {
+          epoch: 1,
+          data: b64('photo'),
+          notify: true,
+          mediaIds: [id],
+        })
+        .expect(201);
+      const file = await api(ned).get(`/media/${id}/download`).expect(200);
+      expect(Buffer.from(file.body).toString()).toBe('cipher-bytes');
+      await api(ned).get(`/media/${id}/preview`).expect(200);
+      await api(oz).get(`/media/${id}/download`).expect(404);
+      await api(ned).delete(`/mls/chats/${groupId}/media/${id}`).expect(200);
+      await api(ned).get(`/media/${id}/download`).expect(200);
+      await api(mia).delete(`/mls/chats/${groupId}/media/${id}`).expect(200);
+      await api(ned).get(`/media/${id}/download`).expect(404);
+      await ack(ned);
+    });
+
+    it('stops messages between people who blocked each other', async () => {
+      const direct = await api(mia).post('/chats', { userId: ned.id });
+      const path = `/mls/chats/${direct.body.id}/commit`;
+      const body = { epoch: 0, commit: b64('c'), added: [], removed: [] };
+      await api(ned).post(`/contacts/block/${mia.id}`).expect(200);
+      await api(mia).post(path, body).expect(403);
+      await api(ned).post(`/contacts/unblock/${mia.id}`);
+      await api(mia).post('/contacts', { username: 'ned' });
+      await api(ned).post('/contacts', { username: 'mia' });
+      await api(mia).post(path, body).expect(200);
     });
 
     it('accepts one commit per epoch', async () => {
@@ -806,7 +658,7 @@ describe('Privy API', () => {
 
     it('revokes every device when the account key is replaced', async () => {
       const res = await api(mia)
-        .put('/mls/identity', { identityKey: b64('mia-2'), backup: 'y' })
+        .put('/mls/identity', account('mia-2'))
         .expect(200);
       expect(res.body.replaced).toBe(true);
       await api(mia).get('/mls/sync').expect(403);

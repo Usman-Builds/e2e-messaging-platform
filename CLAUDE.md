@@ -35,6 +35,7 @@ npm run build
 npm run lint
 npm run typecheck
 npm test           # encryption and call tests (node --test, files listed in package.json)
+npm run test:integration   # engine against a running API (PRIVY_TEST_API, default http://localhost:4066; needs a disposable database and a high AUTH_RATE_LIMIT)
 ```
 
 ## Environment
@@ -46,15 +47,17 @@ npm test           # encryption and call tests (node --test, files listed in pac
 
 ## Encryption model (spans both packages)
 
-The server never holds a plaintext message, file or private key.
+The server never holds a plaintext message, file or private key, and keeps no message history. Design and status against the requirements: `docs/E2EE.md`. Deployment (Render, Neon, Cloudinary): `docs/DEPLOY.md` and `render.yaml`.
 
-A move to MLS is under way (`docs/E2EE.md`, requirements in `Documents/`). `client/src/lib/mls` is the new tested core; the running app still uses the scheme below. Deployment (Render, Neon, Cloudinary) is in `docs/DEPLOY.md` and `render.yaml`.
-
-- Each user has an ECDH P-256 identity. The private key is backed up on the server encrypted with a passphrase (PBKDF2), and kept unlocked as a non-extractable key in IndexedDB.
-- Each conversation has random AES-256-GCM keys, versioned, wrapped separately per member (`client/src/lib/crypto.ts`, `lib/chatKeys.ts`). A membership change or identity reset sets `needsRekey`; the next sender publishes a new version. A send with a stale version gets 409.
-- AAD context strings bind ciphertext to its chat, key version or recipient. Changing one breaks decryption of existing data.
-- Files are encrypted with one-off keys that travel inside the encrypted message content.
-- Anything that needs plaintext (message search, previews) must run in the client.
+- Every chat is an MLS group (RFC 9420, `ts-mls`, X-Wing suite) whose members are devices. `client/src/lib/mls` is the protocol layer; `client/src/lib/messaging/engine.ts` (`Messenger`) drives it and is the only way the app sends or reads.
+- Each account has an Ed25519 identity key that certifies device keys. It is backed up on the server encrypted with a passphrase (Argon2id). Other users' keys are pinned (`messaging/trust.ts`).
+- Messages live only in the device's encrypted IndexedDB store (`messaging/vault.ts`, `browser.ts`). MLS keys are used once, so ciphertext cannot be re-read later; a new device has no history.
+- MLS state must be saved before its output leaves the device, and everything touching a group runs under the engine's lock.
+- Reactions, pins, deletions and receipts are MLS application payloads. Stars, search and "delete for me" are local; scheduled messages are sent by the client.
+- Server side (`modules/mls`): devices, key packages, one commit per epoch, per-device queues deleted on acknowledgement. It must not be able to add anyone to a group.
+- AAD and exporter context strings bind ciphertext to its purpose. Changing one breaks existing data.
+- Files are encrypted and padded with one-off keys that travel inside the message (`lib/files.ts`).
+- Anything that needs plaintext (search, previews) must run in the client.
 
 ## Server architecture
 
@@ -71,8 +74,8 @@ A move to MLS is under way (`docs/E2EE.md`, requirements in `Documents/`). `clie
 
 - All source is under `src/`, and the `@/*` alias maps to the package root, so imports read `@/src/...`. Files reached by `node --test` use relative imports with extensions.
 - API calls go `endpoints/endpoints.ts` → `services/*.service.ts` → components. `endpoints/api.ts` attaches the token and sends a 401 back to `/login`.
-- `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until the private key is unlocked; `useSession()`) → `RealtimeProvider` (socket; turns events into query invalidations) → `CallProvider` (WebRTC; signalling is encrypted with the chat key).
-- Server state is TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
+- `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until this device holds the account key; `useSession()` gives `me` and `messenger`) → `RealtimeProvider` (socket; drives `messenger.sync`/`reconcile`, turns events into query invalidations) → `CallProvider` (WebRTC; signalling is sealed with a key exported from the chat's MLS group).
+- Server state, and reads from the local message store, are TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
 - The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
 - Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).
 - Profile and group pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

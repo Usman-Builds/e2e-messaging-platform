@@ -8,6 +8,7 @@ import { Device, Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MembershipService } from '../chats/membership.service';
+import { MediaService } from '../media/media.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DevicesService } from './devices.service';
@@ -30,6 +31,7 @@ export class DeliveryService {
     private readonly prisma: PrismaService,
     private readonly membership: MembershipService,
     private readonly devices: DevicesService,
+    private readonly media: MediaService,
     private readonly realtime: RealtimeService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -224,6 +226,13 @@ export class DeliveryService {
     const device = await this.devices.require(user);
     const mine = await this.membership.require(user.id, chatId);
     await this.membership.assertCanPost(mine);
+    for (const id of dto.mediaIds ?? []) {
+      await this.media.requireAccess(user.id, id);
+    }
+    const lifetime = Math.min(
+      RETENTION_MS,
+      (dto.mediaSeconds ?? Infinity) * 1000,
+    );
     const delivery = await this.prisma.$transaction(async (tx) => {
       // locks the chat, and refuses messages encrypted for an older epoch
       const { count } = await tx.conversation.updateMany({
@@ -238,6 +247,16 @@ export class DeliveryService {
       // someone who left or a removed device may still hold this epoch's keys
       if (roster.stale.some((s) => !roster.missing.some(sameDevice(s)))) {
         throw new ConflictException('The group has to be updated first');
+      }
+      const expiresAt = new Date(Date.now() + lifetime);
+      for (const mediaId of dto.mediaIds ?? []) {
+        await tx.mediaGrant.upsert({
+          where: {
+            mediaId_conversationId: { mediaId, conversationId: chatId },
+          },
+          create: { mediaId, conversationId: chatId, expiresAt },
+          update: { expiresAt },
+        });
       }
       return tx.delivery.create({
         data: {
@@ -268,6 +287,19 @@ export class DeliveryService {
       }
     }
     return { id: delivery.id, sentAt: delivery.createdAt };
+  }
+
+  /** The uploader withdraws a file, for a message deleted for everyone. */
+  async releaseMedia(user: AuthUser, chatId: number, mediaId: string) {
+    await this.membership.require(user.id, chatId);
+    await this.prisma.mediaGrant.deleteMany({
+      where: {
+        mediaId,
+        conversationId: chatId,
+        media: { uploaderId: user.id },
+      },
+    });
+    return { released: true };
   }
 
   /** A device that lost its group state asks to be added again. */
@@ -322,6 +354,7 @@ export class DeliveryService {
         epoch: d.epoch,
         data: d.data,
         senderDeviceId: d.senderDeviceId,
+        createdAt: d.createdAt,
       })),
       more: rows.length > PAGE,
     };

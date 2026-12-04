@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useContent } from "@/src/hooks/useChats";
 import { chatName, preview, time } from "@/src/lib/format";
 import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
@@ -19,7 +18,6 @@ function Row({
   action?: { label: string; run: (message: Message) => void };
 }) {
   const { me } = useSession();
-  const content = useContent(message.chatId, message);
   const sender = chat?.participants.find((p) => p.user.id === message.senderId);
   return (
     <div className="flex items-center gap-2 rounded-lg border border-line p-2">
@@ -31,12 +29,10 @@ function Row({
         <p className="text-xs text-muted">
           {chat ? chatName(chat, me.id) : "Chat"} ·{" "}
           {sender?.user.name ?? "Former member"} ·{" "}
-          {time(message.sentAt ?? message.scheduledFor)}
+          {time(message.scheduledFor ?? message.sentAt)}
         </p>
         <p className="truncate text-sm">
-          {content.isError
-            ? "Cannot decrypt"
-            : preview(message.type, content.data)}
+          {preview(message.type, message.content)}
         </p>
       </Link>
       {action && (

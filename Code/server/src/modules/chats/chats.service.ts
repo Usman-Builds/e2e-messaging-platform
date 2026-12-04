@@ -3,26 +3,10 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccessService } from '../access/access.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { MembershipService } from './membership.service';
-import { messageInclude, toMessageView } from './message-view';
-
-/** Messages `userId` may currently see in a chat they joined at `joinedAt`. */
-export function visibleMessages(
-  userId: number,
-  conversationId: number,
-  joinedAt: Date,
-): Prisma.MessageWhereInput {
-  return {
-    conversationId,
-    sentAt: { not: null, gte: joinedAt },
-    OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-    hiddenFor: { none: { userId } },
-  };
-}
 
 @Injectable()
 export class ChatsService {
@@ -64,37 +48,19 @@ export class ChatsService {
       where: { id: chatId },
       include: { participants: { orderBy: { joinedAt: 'asc' } } },
     });
-    const visible = visibleMessages(userId, chatId, mine.joinedAt);
-    const [views, last, unread] = await Promise.all([
-      this.access.userViews(
-        userId,
-        chat.participants.map((p) => p.userId),
-      ),
-      this.prisma.message.findFirst({
-        where: visible,
-        orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
-        include: messageInclude,
-      }),
-      this.prisma.message.count({
-        where: {
-          AND: [
-            visible,
-            { senderId: { not: userId }, deletedAt: null },
-            mine.lastReadAt ? { sentAt: { gt: mine.lastReadAt } } : {},
-          ],
-        },
-      }),
-    ]);
+    const views = await this.access.userViews(
+      userId,
+      chat.participants.map((p) => p.userId),
+    );
     return {
       id: chat.id,
       type: chat.type,
       name: chat.name,
       description: chat.description,
       avatar: chat.avatar,
-      currentKeyVersion: chat.currentKeyVersion,
-      needsRekey: chat.needsRekey,
       disappearingSeconds: chat.disappearingSeconds,
       createdAt: chat.createdAt,
+      activityAt: chat.updatedAt,
       me: {
         role: mine.role,
         muted: mine.muted,
@@ -105,8 +71,6 @@ export class ChatsService {
         role: p.role,
         user: views.get(p.userId)!,
       })),
-      lastMessage: last && toMessageView(last, userId),
-      unreadCount: unread,
     };
   }
 
@@ -118,11 +82,10 @@ export class ChatsService {
     const chats = await Promise.all(
       rows.map((r) => this.get(userId, r.conversationId)),
     );
-    const activity = (c: (typeof chats)[number]) =>
-      (c.lastMessage?.sentAt ?? c.createdAt).getTime();
     return chats.sort(
       (a, b) =>
-        Number(b.me.pinned) - Number(a.me.pinned) || activity(b) - activity(a),
+        Number(b.me.pinned) - Number(a.me.pinned) ||
+        b.activityAt.getTime() - a.activityAt.getTime(),
     );
   }
 

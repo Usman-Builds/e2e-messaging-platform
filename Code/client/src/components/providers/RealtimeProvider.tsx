@@ -13,7 +13,7 @@ import {
 } from "react";
 import { io, type Socket } from "socket.io-client";
 import { API_URL, getToken } from "@/src/endpoints/api";
-import type { Message } from "@/src/types/api";
+import { ChatsService } from "@/src/services/chats.service";
 import { useSession } from "./E2EProvider";
 
 interface Realtime {
@@ -36,7 +36,7 @@ export default function RealtimeProvider({
 }: {
   children: ReactNode;
 }) {
-  const { me } = useSession();
+  const { me, messenger } = useSession();
   const client = useQueryClient();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [typing, setTyping] = useState<Record<number, number[]>>({});
@@ -62,28 +62,41 @@ export default function RealtimeProvider({
       }
     };
 
-    // refetch whatever may have been missed while disconnected
-    connection.on("ready", () => client.invalidateQueries());
-    connection.on("message:receive", (message: Message) => {
-      refresh(["messages", message.chatId], ["chats"]);
-      if (message.senderId !== me.id) {
-        mark(message.chatId, message.senderId, false);
-        connection.emit("message:delivered", { messageIds: [message.id] });
-      }
-    });
-    for (const event of [
-      "message:update",
-      "message:removed",
-      "message:read",
-      "message:delivered",
-    ]) {
-      connection.on(event, ({ chatId }: { chatId: number }) =>
-        refresh(["messages", chatId], ["pins", chatId], ["chats"]),
+    // membership changes are applied after a short random delay, so that the
+    // devices which could make them do not all try at once
+    const queued = new Map<number, ReturnType<typeof setTimeout>>();
+    const reconcile = (chatId: number) => {
+      // not pushed back by further events, or a busy chat would never catch up
+      if (queued.has(chatId)) return;
+      queued.set(
+        chatId,
+        setTimeout(
+          () => {
+            queued.delete(chatId);
+            void messenger
+              .reconcile(chatId)
+              .catch((error) => console.warn("Messaging:", error));
+          },
+          100 + Math.random() * 600,
+        ),
       );
-    }
+    };
+    const catchUp = async () => {
+      await messenger.sync();
+      for (const chat of await ChatsService.list()) reconcile(chat.id);
+    };
+
+    // recover whatever may have been missed while disconnected
+    connection.on("ready", () => {
+      void client.invalidateQueries();
+      void catchUp().catch((error) => console.warn("Messaging:", error));
+    });
+    connection.on("mls:update", ({ chatId }: { chatId: number }) => {
+      refresh(["chats"]);
+      reconcile(chatId);
+    });
     connection.on("message:typing", (e) => mark(e.chatId, e.userId, e.typing));
     connection.on("chat:update", () => refresh(["chats"]));
-    connection.on("key:update", () => refresh(["chats"]));
     connection.on("contact:status", () =>
       refresh(["chats"], ["contacts"], ["friend-requests"]),
     );
@@ -94,15 +107,33 @@ export default function RealtimeProvider({
     connection.on("call:update", () => refresh(["calls"]));
     connection.on("call:incoming", () => refresh(["calls"]));
 
+    const unsubscribe = messenger.subscribe((chatId) => {
+      if (chatId) {
+        mark(chatId, 0, false);
+        refresh(["messages", chatId]);
+      }
+      refresh(["chats"], ["roster"], ["starred"]);
+    });
+    // scheduled messages leave and disappearing ones go while the app is open
+    const housekeeping = setInterval(() => {
+      void messenger
+        .sendDue()
+        .then(() => messenger.purgeExpired())
+        .catch((error) => console.warn("Messaging:", error));
+    }, 3000);
+
     // eslint-disable-next-line react-hooks/set-state-in-effect -- publishes the connection this effect owns
     setSocket(connection);
     const pending = timers.current;
     return () => {
       pending.forEach(clearTimeout);
+      queued.forEach(clearTimeout);
+      clearInterval(housekeeping);
+      unsubscribe();
       connection.disconnect();
       setSocket(null);
     };
-  }, [client, me.id]);
+  }, [client, me.id, messenger]);
 
   const sendTyping = useCallback(
     (chatId: number, active: boolean) => {

@@ -2,7 +2,7 @@
 
 Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
 
-**The app does not yet meet that document.** The new MLS core exists and is tested, but the running app still uses the earlier scheme (a static P-256 identity and one AES key per chat version). Do not describe a deployment as meeting the document until stages 2 to 5 below are done.
+**The app does not yet meet that document.** Messages, files, stories and call set-up now run over MLS, but device linking, in-person verification, key transparency, encrypted group details and an independent audit are still missing.
 
 ## Decisions (2026-12-04)
 
@@ -12,41 +12,39 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 
 ## Status
 
-"Core" means implemented and tested in `Code/client/src/lib/mls`, but not yet used by the app.
-
-| § | Requirement | Running app | After the switch | Stage |
-|---|---|---|---|---|
-| 1 | Keys generated on the device, never sent in plaintext | Met | Met | |
-| 1 | Each device has its own keys | Missing | Core | 3 |
-| 1 | Secure key storage on the device | Partial: non-extractable keys in IndexedDB | MLS state encrypted at rest | 3 |
-| 2 | Prekeys for offline recipients, signed by an identity | Missing | Core (MLS key packages) | 2, 3 |
-| 2 | Post-quantum hybrid key exchange | Missing | Core (X-Wing suite) | 3 |
-| 3 | Sender authentication, integrity | Integrity only | Core | 3 |
-| 3 | Forward secrecy, post-compromise security | Missing | Core | 3 |
-| 3 | Replay protection | Missing | Core | 3 |
-| 3 | Detecting dropped or reordered messages | Missing | Per-device sequence numbers | 3 |
-| 4 | Server cannot add a hidden member or device | **Fails** | Core | 3 |
-| 4 | Members told of joins and leaves; keys rotate | Server-reported | Core (derived from signed commits) | 3 |
-| 4 | Encrypted group name and picture | Missing | Group context | 6 |
-| 5 | Files, names, types and thumbnails encrypted, integrity checked | Met | Met | |
-| 5 | File size padding | Missing | | 6 |
-| 6 | Call signalling over the encrypted channel | Met under the old scheme | Over MLS | 3 |
-| 6 | Call verification code | Missing | Derived from MLS exporter and DTLS fingerprints | 5 |
-| 6 | Group calls with SFrame | No group calls | No group calls | |
-| 7 | Safety numbers | Met | Core | 3 |
-| 7 | Warning when a contact's key changes | **Missing** | Core detects it; needs the warning screen | 5 |
-| 7 | QR verification, key transparency log | Missing | | 5 |
-| 8 | Linking through a trusted device, device list, revocation, history transfer | Missing | | 4 |
-| 9 | Backup readable only with the user's secret | Met (PBKDF2) | Argon2id | 4 |
-| 10 | Server never processes plaintext | Met | Met | |
-| 10 | Ciphertext deleted after delivery | Kept | Per-device queue, deleted on acknowledgement | 2 |
-| 11 | Push carries no message content | Met | Met | |
-| 11 | Content security policy, no analytics | Met | Met | |
-| 11 | Web client code trust | Inherent weakness of web delivery; disclose it | Same | |
-| 12 | Message size padding | Missing | Core | 3 |
-| 12 | Sealed sender, encrypted profiles, private discovery, minimal metadata | Missing | Reactions and receipts move inside encryption; the rest stays open | 6 |
-| 13 | Published specification | This file, to be completed | | 6 |
-| 13 | Independent audit, bug bounty, reproducible builds | Needs outside parties or release process | Required before claiming E2EE credibly | |
+| § | Requirement | State | Stage |
+|---|---|---|---|
+| 1 | Keys generated on the device, never sent in plaintext | Met | |
+| 1 | Each device has its own keys | Met | |
+| 1 | Secure key storage on the device | Partial: local data is encrypted under a non-extractable key in IndexedDB; a browser has no hardware keystore | |
+| 2 | Prekeys for offline recipients, signed by an identity | Met (MLS key packages) | |
+| 2 | Post-quantum hybrid key exchange | Met (X-Wing suite) | |
+| 3 | Sender authentication, integrity | Met | |
+| 3 | Forward secrecy, post-compromise security | Met for messages; keys rotate on every membership change | |
+| 3 | Replay protection | Met | |
+| 3 | Detecting dropped or reordered messages | Met: per-device sequence numbers, shown as a notice | |
+| 4 | Server cannot add a hidden member or device | Met: only member-signed commits change membership, and devices must be certified by the account key | |
+| 4 | Members told of joins and leaves; keys rotate | Met, derived from the signed commits | |
+| 4 | Encrypted group name and picture | Missing | 6 |
+| 5 | Files, names, types and thumbnails encrypted, integrity checked | Met | |
+| 5 | File size padding | Met: padded to size buckets before encryption | |
+| 6 | Call signalling over the encrypted channel | Met | |
+| 6 | Call verification code | Met: four symbols from the MLS exporter and both DTLS fingerprints | |
+| 6 | Group calls with SFrame | No group calls | |
+| 7 | Safety numbers | Met | |
+| 7 | Warning when a contact's key changes | Met | |
+| 7 | Marking a contact verified, QR comparison, key transparency log | Missing | 5 |
+| 8 | Linking through a trusted device, device list, revocation, history transfer | Missing. A new device needs the passphrase and is announced in each chat, but starts without history | 4 |
+| 9 | Backup readable only with the user's secret | Met for the account key (Argon2id). There is no message backup | 4 |
+| 10 | Server never processes plaintext | Met | |
+| 10 | Ciphertext deleted after delivery | Met: per-device queue, deleted on acknowledgement or after 30 days. Files expire after 30 days | |
+| 11 | Push carries no message content | Met | |
+| 11 | Content security policy, no analytics | Met | |
+| 11 | Web client code trust | Inherent weakness of web delivery; disclose it | |
+| 12 | Message size padding | Met | |
+| 12 | Sealed sender, encrypted profiles, private discovery, minimal metadata | Missing. Reactions, receipts, pins and deletions are inside the encryption; who talks to whom and when is not | 6 |
+| 13 | Published specification | This file, to be completed | 6 |
+| 13 | Independent audit, bug bounty, reproducible builds | Needs outside parties or a release process. Required before claiming E2EE credibly | |
 
 ## Design of the MLS core
 
@@ -59,14 +57,22 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 
 Trust on first use still applies: a server that substitutes a key at the very first contact is caught only by comparing safety numbers, until the transparency log exists.
 
+## How the app uses it
+
+- `client/src/lib/messaging/engine.ts` runs one device: it drains the server's queue, keeps each group in step with its chat, and holds the only copy of the messages, encrypted in IndexedDB.
+- Reactions, pins, deletions and receipts are encrypted application messages. Stars, "delete for me" and search are local. Disappearing messages carry their lifetime inside the encryption.
+- The server cannot add anyone. A device admits a person only if it already agrees they belong or the user adds them; anyone else listed in a chat is shown as unable to read it.
+- Scheduled messages are sent by the sender's device, so only while the app is open.
+- Logging out discards the local storage key. The passphrase restores it, with the history.
+- Stories use a one-off key sealed to each contact's post-quantum story key, and are signed by the author's account key.
+- A changed account key raises a warning in the chat. For a verified contact nothing is shared with the new key until approved (verifying is stage 5).
+
 ## Remaining stages
 
-2. **Delivery service** (server): account identity keys, devices, one-time key packages, epoch-ordered commits, per-device queues.
-3. **Switch the app to MLS**: encrypted local message store (forward secrecy means history can no longer be re-read from the server), then messages, groups, media, reactions, pins, stars, search, disappearing and scheduled messages, status and call signalling. Remove the old scheme with a migration that resets keys and messages. Scheduled messages will only send while the sender's app is open.
-4. **Devices and backup**: linking by QR from a trusted device, device list and revocation, history transfer, Argon2id backup.
-5. **Verification**: key-change warnings, QR safety numbers, call verification code, key transparency log.
-6. **Metadata and proof**: encrypted group details, file padding, protocol description; then external audit.
+4. **Devices and backup**: linking by QR from a trusted device, device list and revocation, history transfer, message backup.
+5. **Verification**: marking contacts verified, QR safety numbers, key transparency log.
+6. **Metadata and proof**: encrypted group details, protocol description; then external audit.
 
 ## Disqualifiers in the document
 
-The running app fails number 4 (the server can add a member whose client then receives keys) and only partly passes number 7 (keys can be verified, but changes raise no warning). Stages 3 and 5 close both.
+The two the earlier scheme failed (the server could add a member, and key changes raised no warning) are closed. Trust on first use remains until the transparency log exists.

@@ -212,3 +212,16 @@ test("padding hides small differences in length", () => {
   assert.ok(pad(big).length <= big.length * 1.13);
   assert.deepEqual(unpad(pad(big)), big);
 });
+
+test("one person cannot appear under two account keys", async () => {
+  const bob = await person(2);
+  const { alice, state } = await group(bob);
+  const impostor = await person(2);
+  const keys = await createKeyPackage(impostor.device);
+  const trusting: PinStore = { ...alice.pins, changed: async () => true };
+  await assert.rejects(
+    change(state, trusting, { add: [keys.publicPackage] }),
+    /Two different security keys/,
+  );
+});
+

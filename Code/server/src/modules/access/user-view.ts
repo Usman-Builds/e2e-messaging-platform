@@ -7,7 +7,9 @@ export const viewableUser = {
   username: true,
   avatar: true,
   bio: true,
-  publicKey: true,
+  identityKey: true,
+  storyKey: true,
+  storyKeySignature: true,
   onlineStatus: true,
   lastSeenAt: true,
   lastSeenVisibility: true,
@@ -45,7 +47,9 @@ export function toUserView(
     username: user.username,
     avatar: allowed(user.avatarVisibility, relation) ? user.avatar : null,
     status: relation.isBlocked ? null : user.bio,
-    publicKey: user.publicKey,
+    identityKey: user.identityKey,
+    storyKey: user.storyKey,
+    storyKeySignature: user.storyKeySignature,
     online: presence && online,
     lastSeenAt:
       user.onlineStatus && allowed(user.lastSeenVisibility, relation)

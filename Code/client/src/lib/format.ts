@@ -1,4 +1,5 @@
-import type { Chat, Content, MessageType, UserView } from "../types/api";
+import type { Notice } from "./messaging/types";
+import type { Content, MessageType, ServerChat, UserView } from "../types/api";
 
 export function clock(value: string | null) {
   if (!value) return "";
@@ -34,16 +35,16 @@ export function time(value: string | null) {
   return label === "Today" ? clock(value) : `${label}, ${clock(value)}`;
 }
 
-export function peerOf(chat: Chat, meId: number): UserView | undefined {
+export function peerOf(chat: ServerChat, meId: number): UserView | undefined {
   return chat.participants.find((p) => p.user.id !== meId)?.user;
 }
 
-export function chatName(chat: Chat, meId: number) {
+export function chatName(chat: ServerChat, meId: number) {
   if (chat.type === "GROUP") return chat.name ?? "Group";
   return peerOf(chat, meId)?.name ?? "Deleted account";
 }
 
-export function chatAvatar(chat: Chat, meId: number) {
+export function chatAvatar(chat: ServerChat, meId: number) {
   return (chat.type === "GROUP" ? chat.avatar : peerOf(chat, meId)?.avatar) ?? "";
 }
 
@@ -88,4 +89,31 @@ export function duration(ms: number) {
   const minutes = Math.floor(total / 60) % 60;
   const seconds = two(total % 60);
   return hours ? `${hours}:${two(minutes)}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+export const memberName = (chat: ServerChat, userId: number, meId: number) =>
+  userId === meId
+    ? "You"
+    : (chat.participants.find((p) => p.user.id === userId)?.user.name ??
+      "A former member");
+
+/** Notices come from the signed group state, not from the server's say-so. */
+export function noticeText(notice: Notice, chat: ServerChat, meId: number) {
+  const name = (id: number) => memberName(chat, id, meId);
+  const list = (ids: number[]) =>
+    ids.map((id) => (id === meId ? "you" : name(id))).join(", ");
+  switch (notice.kind) {
+    case "added":
+      return `${name(notice.by)} added ${list(notice.users)}`;
+    case "removed":
+      return `${name(notice.by)} removed ${list(notice.users)}`;
+    case "device-added":
+      return `A new device was added for ${notice.user === meId ? "you" : name(notice.user)}`;
+    case "device-removed":
+      return `A device was removed for ${notice.user === meId ? "you" : name(notice.user)}`;
+    case "joined":
+      return "This device joined the conversation";
+    case "gap":
+      return "Some messages could not be delivered";
+  }
 }

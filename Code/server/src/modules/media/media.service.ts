@@ -38,7 +38,7 @@ export class MediaService {
     return { id: media.id, size: media.size, hasPreview: media.hasPreview };
   }
 
-  /** Readable by the uploader, chat members who got it, or story recipients. */
+  /** Readable by the uploader, members of a granted chat, or story recipients. */
   async requireAccess(userId: number, id: string) {
     const media = await this.prisma.media.findFirst({
       where: {
@@ -46,14 +46,10 @@ export class MediaService {
         OR: [
           { uploaderId: userId },
           {
-            messages: {
+            grants: {
               some: {
-                message: {
-                  sentAt: { not: null },
-                  deletedAt: null,
-                  hiddenFor: { none: { userId } },
-                  conversation: { participants: { some: { userId } } },
-                },
+                expiresAt: { gt: new Date() },
+                conversation: { participants: { some: { userId } } },
               },
             },
           },
@@ -79,12 +75,15 @@ export class MediaService {
     });
   }
 
-  /** Deletes uploads that no message or story refers to any more. */
+  /** Deletes uploads that no conversation or story can reach any more. */
   async removeOrphans(olderThanMs = 60 * 60 * 1000) {
+    await this.prisma.mediaGrant.deleteMany({
+      where: { expiresAt: { lte: new Date() } },
+    });
     const rows = await this.prisma.media.findMany({
       where: {
         createdAt: { lt: new Date(Date.now() - olderThanMs) },
-        messages: { none: {} },
+        grants: { none: {} },
         statuses: { none: {} },
       },
       select: { id: true },

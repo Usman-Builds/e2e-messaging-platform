@@ -1,34 +1,55 @@
 "use client";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../components/providers/E2EProvider";
-import { ChatsService, PAGE_SIZE } from "../services/chats.service";
+import { ChatsService } from "../services/chats.service";
 import { ContactsService } from "../services/contacts.service";
-import type { Content, Sealed } from "../types/api";
+import type { Chat } from "../types/api";
 
-export const useChats = () =>
-  useQuery({ queryKey: ["chats"], queryFn: ChatsService.list });
+/** The server's chats, with the last message and unread count from this device. */
+export function useChats() {
+  const { messenger } = useSession();
+  return useQuery({
+    queryKey: ["chats"],
+    queryFn: async () => {
+      const chats = await Promise.all(
+        (await ChatsService.list()).map(async (chat): Promise<Chat> => {
+          const { last, unread } = await messenger.summary(chat.id);
+          return { ...chat, lastMessage: last, unreadCount: unread };
+        }),
+      );
+      const activity = (c: Chat) =>
+        Date.parse(c.lastMessage?.createdAt ?? c.createdAt);
+      return chats.sort(
+        (a, b) =>
+          Number(b.me.pinned) - Number(a.me.pinned) || activity(b) - activity(a),
+      );
+    },
+  });
+}
 
 export const useContacts = () =>
   useQuery({ queryKey: ["contacts"], queryFn: ContactsService.list });
 
-export const useMessages = (chatId: number) =>
-  useInfiniteQuery({
+/** Messages live on this device, so reading them needs no network. */
+export function useMessages(chatId: number) {
+  const { messenger } = useSession();
+  return useQuery({
     queryKey: ["messages", chatId],
-    queryFn: ({ pageParam }) => ChatsService.messages(chatId, pageParam),
-    initialPageParam: undefined as number | undefined,
-    getNextPageParam: (page) =>
-      page.length === PAGE_SIZE ? page[0].id : undefined,
+    queryFn: () => messenger.messages(chatId),
+    networkMode: "always",
   });
+}
 
-/** Decrypts one sealed payload; results are cached by ciphertext. */
-export function useContent(chatId: number, sealed?: Sealed | null) {
-  const { keyring } = useSession();
-  return useQuery<Content>({
-    queryKey: ["plain", chatId, sealed?.keyVersion, sealed?.iv],
-    queryFn: () => keyring.open(chatId, sealed!),
-    enabled: !!sealed?.ciphertext,
-    staleTime: Infinity,
-    retry: false,
+/** Who can read a chat according to its cryptographic state, and warnings. */
+export function useRoster(chatId: number, userIds: number[]) {
+  const { messenger } = useSession();
+  return useQuery({
+    queryKey: ["roster", chatId, userIds.join()],
+    queryFn: async () => ({
+      roster: (await messenger.roster(chatId)) ?? null,
+      warnings: await messenger.trust.warnings(userIds),
+    }),
+    networkMode: "always",
   });
 }

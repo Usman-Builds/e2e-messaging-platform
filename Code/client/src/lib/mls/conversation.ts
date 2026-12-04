@@ -20,6 +20,7 @@ import {
   getGroupMembers,
   joinGroup,
   type KeyPackage,
+  makeKeyPackageRef,
   mlsExporter,
   type MlsMessage,
   mlsMessageDecoder,
@@ -51,6 +52,7 @@ import {
   type PinStore,
   readCertificate,
   toCredential,
+  verifyCertificate,
 } from "./identity.ts";
 
 export const CIPHERSUITE = "MLS_256_XWING_AES256GCM_SHA512_Ed25519";
@@ -165,6 +167,26 @@ export function chatOf(state: ClientState) {
   return Number(match[1]);
 }
 
+const keyPackageRef = async (keyPackage: KeyPackage) =>
+  base64(await makeKeyPackageRef(keyPackage, (await cipherSuite()).hash));
+
+/** What a key package claims, so it can be checked before it is used. */
+export async function inspectKeyPackage(text: string) {
+  const keyPackage = readKeyPackage(text);
+  const certificate = readCertificate(keyPackage.leafNode.credential);
+  if (!verifyCertificate(certificate, keyPackage.leafNode.signaturePublicKey)) {
+    throw new Error("Key package from an uncertified device");
+  }
+  return { ...certificate, ref: await keyPackageRef(keyPackage) };
+}
+
+/** The key packages a welcome is addressed to. */
+export function welcomeRefs(welcome: string) {
+  const message = parse(welcome);
+  if (message.wireformat !== 3) throw new Error("Expected a welcome");
+  return message.welcome.secrets.map((s) => base64(s.newMember));
+}
+
 export async function createConversation(
   device: Device,
   chatId: number,
@@ -202,6 +224,21 @@ export function members(state: ClientState): Member[] {
     throw new Error("Could not read the member list");
   }
   return result;
+}
+
+/**
+ * A reset replaces every device a person had, so two account keys for one
+ * person in the same group can only mean that one of them is an impostor.
+ */
+function checked(state: ClientState) {
+  const keys = new Map<number, string>();
+  for (const m of members(state)) {
+    if ((keys.get(m.userId) ?? m.accountKey) !== m.accountKey) {
+      throw new Error(`Two different security keys for user ${m.userId}`);
+    }
+    keys.set(m.userId, m.accountKey);
+  }
+  return state;
 }
 
 export const isActive = (state: ClientState) =>
@@ -251,7 +288,7 @@ export async function change(
     });
     result.consumed.forEach(zeroOutUint8Array);
     return {
-      state: result.newState,
+      state: checked(result.newState),
       commit: wire(result.commit),
       welcome: result.welcome && wire(result.welcome),
     };
@@ -277,7 +314,7 @@ export async function join(
   if (chatOf(state) !== chatId) {
     throw new Error("The server delivered an invitation for another chat");
   }
-  return state;
+  return checked(state);
 }
 
 export async function encryptMessage(state: ClientState, value: unknown) {
@@ -352,7 +389,9 @@ export async function receive(
     if (result.actionTaken !== "accept") {
       throw new Error("Rejected a change from outside the conversation");
     }
-    const after = members(result.newState);
+    const after = members(
+      isActive(result.newState) ? checked(result.newState) : result.newState,
+    );
     return {
       kind: "change",
       state: result.newState,
@@ -382,6 +421,8 @@ export async function exportSecret(
     ),
   );
 }
+
+export const hpke = async () => (await cipherSuite()).hpke;
 
 export const serialize = (state: ClientState): Bytes =>
   copy(encode(clientStateEncoder, state));

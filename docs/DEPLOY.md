@@ -39,5 +39,8 @@ The API checks its settings at start and refuses a `JWT_SECRET` under 32 charact
 
 ## Limits of this setup
 
+- The migration to MLS removes messages, old keys and stories from an existing database.
+- Encrypted files are deleted from the server after 30 days.
+
 - Free Render services sleep after 15 minutes without traffic and take about a minute to wake. While asleep, scheduled and disappearing messages, story expiry and missed-call timeouts wait.
 - Run **one** API instance: the scheduler, rate limits, presence and call heartbeats are held in memory.

@@ -86,6 +86,7 @@ export default function CallScreen({
   state,
   video,
   connectedAt,
+  code,
   local,
   remote,
   muted,
@@ -100,6 +101,7 @@ export default function CallScreen({
   state: CallState;
   video: boolean;
   connectedAt?: number;
+  code?: string;
   local?: MediaStream;
   remote?: MediaStream;
   muted: boolean;
@@ -141,6 +143,14 @@ export default function CallScreen({
             )}
           </p>
           {local && <MicLevel stream={local} muted={muted} />}
+          {state === "connected" && code && (
+            <p className="mt-1 text-sm" aria-label="Call verification code">
+              <span className="text-xl tracking-widest">{code}</span>
+              <span className="block text-xs text-white/70">
+                Read these aloud: they match only on a private call
+              </span>
+            </p>
+          )}
         </div>
 
         {!showRemote && (

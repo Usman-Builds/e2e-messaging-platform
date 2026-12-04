@@ -1,6 +1,5 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, FormEvent, useRef, useState } from "react";
 import {
   FaClock,
@@ -14,10 +13,8 @@ import {
 } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { useContent } from "@/src/hooks/useChats";
 import { preview } from "@/src/lib/format";
 import { typeFor, uploadEncrypted } from "@/src/lib/media";
-import { ChatsService } from "@/src/services/chats.service";
 import type { Chat, Content, Message, MessageType } from "@/src/types/api";
 import Menu, { MenuItem } from "../../ui/Menu";
 import Modal from "../../ui/Modal";
@@ -26,20 +23,17 @@ import { useRealtime } from "../../providers/RealtimeProvider";
 import EmojiPicker from "./EmojiPicker";
 
 function ReplyBar({
-  chat,
   message,
   onCancel,
 }: {
-  chat: Chat;
   message: Message;
   onCancel: () => void;
 }) {
-  const content = useContent(chat.id, message);
   return (
     <div className="flex items-center gap-2 bg-header px-4 pt-2 text-sm">
       <div className="min-w-0 flex-1 rounded-lg border-l-4 border-accent bg-input px-3 py-2">
         <p className="text-xs text-accent">Replying to</p>
-        <p className="truncate">{preview(message.type, content.data)}</p>
+        <p className="truncate">{preview(message.type, message.content)}</p>
       </div>
       <button className="icon-btn" onClick={onCancel} aria-label="Cancel reply">
         <FaTimes />
@@ -57,9 +51,8 @@ export default function ChatInput({
   replyTo?: Message;
   onSent: () => void;
 }) {
-  const { keyring } = useSession();
+  const { messenger } = useSession();
   const { sendTyping } = useRealtime();
-  const client = useQueryClient();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [recorder, setRecorder] = useState<MediaRecorder>();
@@ -70,43 +63,26 @@ export default function ChatInput({
   const documents = useRef<HTMLInputElement>(null);
   const discard = useRef(false);
 
+  /** The message appears at once; a failure leaves it marked for a retry. */
   const deliver = async (
     content: Content,
     type: MessageType,
     scheduledFor?: string,
   ) => {
-    const mediaIds = content.files?.map((f) => f.mediaId);
-    const attempt = async () => {
-      const body = {
-        ...(await keyring.seal(chat.id, content)),
-        type,
-        mediaIds,
-        replyToId: replyTo?.id,
-      };
-      if (scheduledFor) {
-        await ChatsService.schedule(chat.id, body, scheduledFor);
-      } else {
-        await ChatsService.send(chat.id, body);
-      }
-    };
-    try {
-      await attempt();
-    } catch (err) {
-      // the key changed under us: seal again with the new one
-      const status = (err as { response?: { status?: number } }).response
-        ?.status;
-      if (status !== 409) throw err;
-      await attempt();
-    }
-    void client.invalidateQueries({ queryKey: ["messages", chat.id] });
-    void client.invalidateQueries({ queryKey: ["chats"] });
+    const replying = replyTo?.id;
+    onSent();
+    await messenger.send(chat.id, {
+      type,
+      content,
+      replyTo: replying,
+      scheduledFor,
+    });
   };
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     try {
       await work();
-      onSent();
     } catch (err) {
       toast.error(errorMessage(err, "Could not send"));
     } finally {
@@ -117,11 +93,10 @@ export default function ChatInput({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim() || busy) return;
-    void run(async () => {
-      await deliver({ text: text.trim() }, "TEXT");
-      setText("");
-      sendTyping(chat.id, false);
-    });
+    const body = text.trim();
+    setText("");
+    sendTyping(chat.id, false);
+    void run(() => deliver({ text: body }, "TEXT"));
   };
 
   const schedule = () => {
@@ -133,18 +108,19 @@ export default function ChatInput({
     void run(async () => {
       await deliver({ text: text.trim() }, "TEXT", date.toISOString());
       setText("");
-      toast.success("Message scheduled");
+      toast.success("Scheduled. It is sent while Privy is open.");
     });
   };
 
   const sendFile = (file: Blob, name: string, type?: MessageType) =>
     run(async () => {
       const attachment = await uploadEncrypted(file, name);
+      const caption = text.trim() || undefined;
+      setText("");
       await deliver(
-        { text: text.trim() || undefined, files: [attachment] },
+        { text: caption, files: [attachment] },
         type ?? typeFor(attachment.mime),
       );
-      setText("");
     });
 
   const pickFiles = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -185,7 +161,7 @@ export default function ChatInput({
 
   return (
     <>
-      {replyTo && <ReplyBar chat={chat} message={replyTo} onCancel={onSent} />}
+      {replyTo && <ReplyBar message={replyTo} onCancel={onSent} />}
       <form
         onSubmit={submit}
         className="flex shrink-0 items-end gap-1 bg-header px-2 py-2.5 md:px-4"

@@ -8,9 +8,8 @@ import {
   FaThumbtack,
 } from "react-icons/fa";
 import { MdTimer } from "react-icons/md";
-import { useContent } from "@/src/hooks/useChats";
-import { clock, preview, senderColor } from "@/src/lib/format";
-import type { Chat, Content, Message } from "@/src/types/api";
+import { clock, memberName, preview, senderColor } from "@/src/lib/format";
+import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../../providers/E2EProvider";
 import Menu, { MenuItem } from "../../ui/Menu";
 import Ticks from "../../ui/Ticks";
@@ -21,34 +20,28 @@ const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 export interface MessageActions {
   reply: (message: Message) => void;
   react: (message: Message, emoji: string, add: boolean) => void;
-  forward: (message: Message, content: Content) => void;
+  forward: (message: Message) => void;
   pin: (message: Message) => void;
   star: (message: Message) => void;
   remove: (message: Message, scope: "me" | "everyone") => void;
+  retry: (message: Message) => void;
 }
 
 function Quote({ chat, message }: { chat: Chat; message: Message }) {
   const { me } = useSession();
   const quoted = message.replyTo!;
-  const content = useContent(chat.id, quoted);
-  const author = chat.participants.find((p) => p.user.id === quoted.senderId);
   const color = senderColor(quoted.senderId);
+  const gone = !quoted.content.text && !quoted.content.files?.length;
   return (
     <blockquote
       className="mb-1 overflow-hidden rounded-md border-l-4 bg-black/5 px-2 py-1 text-[13px] dark:bg-black/20"
       style={{ borderColor: color }}
     >
       <p className="font-medium" style={{ color }}>
-        {quoted.senderId === me.id
-          ? "You"
-          : (author?.user.name ?? "Former member")}
+        {memberName(chat, quoted.senderId, me.id)}
       </p>
       <p className="line-clamp-2 text-muted">
-        {!quoted.ciphertext
-          ? "Message deleted"
-          : content.isError
-            ? "Unavailable"
-            : preview(quoted.type, content.data)}
+        {gone ? "Message deleted" : preview(quoted.type, quoted.content)}
       </p>
     </blockquote>
   );
@@ -68,10 +61,10 @@ export default function MessageBubble({
 }) {
   const { me } = useSession();
   const own = message.senderId === me.id;
-  const content = useContent(chat.id, message);
   const sender = chat.participants.find((p) => p.user.id === message.senderId);
   const canModerate = chat.type === "GROUP" && chat.me.role !== "MEMBER";
-  const text = content.data?.text;
+  const text = message.content.text;
+  const sent = message.status === "sent";
 
   const reactions = new Map<string, number[]>();
   for (const r of message.reactions) {
@@ -117,19 +110,15 @@ export default function MessageBubble({
         {message.replyTo && !message.deleted && (
           <Quote chat={chat} message={message} />
         )}
-        {message.deleted || content.isError ? (
+        {message.deleted ? (
           <div className="flow-root text-sm italic text-muted">
             <FaBan className="mr-1 inline" />
-            <p className="inline">
-              {message.deleted
-                ? "This message was deleted"
-                : "This message cannot be decrypted with your key"}
-            </p>
+            <p className="inline">This message was deleted</p>
             {meta}
           </div>
         ) : (
           <>
-            {content.data?.files?.map((file) => (
+            {message.content.files?.map((file) => (
               <Attachment key={file.mediaId} file={file} type={message.type} />
             ))}
             <div className="flow-root text-[14.2px] leading-[19px]">
@@ -137,6 +126,15 @@ export default function MessageBubble({
               {meta}
             </div>
           </>
+        )}
+
+        {message.status === "failed" && (
+          <button
+            className="mt-1 text-xs text-red-500 underline"
+            onClick={() => actions.retry(message)}
+          >
+            Not sent. Try again
+          </button>
         )}
 
         {reactions.size > 0 && (
@@ -166,7 +164,7 @@ export default function MessageBubble({
             alignLeft={!own}
             className={`flex h-6 w-7 items-center justify-center rounded-md text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100 ${own ? "bg-bubble-out" : "bg-bubble-in"}`}
           >
-            {!message.deleted && (
+            {!message.deleted && sent && (
               <>
                 <div className="flex justify-between px-3 py-2">
                   {REACTIONS.map((emoji) => (
@@ -186,19 +184,15 @@ export default function MessageBubble({
                   ))}
                 </div>
                 <MenuItem label="Reply" onClick={() => actions.reply(message)} />
-                {content.data && (
-                  <>
-                    <MenuItem
-                      label="Forward"
-                      onClick={() => actions.forward(message, content.data!)}
-                    />
-                    {text && (
-                      <MenuItem
-                        label="Copy text"
-                        onClick={() => navigator.clipboard.writeText(text)}
-                      />
-                    )}
-                  </>
+                <MenuItem
+                  label="Forward"
+                  onClick={() => actions.forward(message)}
+                />
+                {text && (
+                  <MenuItem
+                    label="Copy text"
+                    onClick={() => navigator.clipboard.writeText(text)}
+                  />
                 )}
                 <MenuItem
                   label={message.pinned ? "Unpin" : "Pin"}
@@ -215,7 +209,7 @@ export default function MessageBubble({
               danger
               onClick={() => actions.remove(message, "me")}
             />
-            {!message.deleted && (own || canModerate) && (
+            {!message.deleted && sent && (own || canModerate) && (
               <MenuItem
                 label="Delete for everyone"
                 danger

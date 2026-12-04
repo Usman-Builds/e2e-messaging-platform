@@ -6,7 +6,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
-import { safetyNumber } from "@/src/lib/crypto";
+import { base64 } from "@/src/lib/mls/encoding";
 import { chatAvatar, chatName, peerOf, presence } from "@/src/lib/format";
 import { uploadToCloudinary } from "@/src/utils/cloudinary";
 import { ChatsService } from "@/src/services/chats.service";
@@ -31,15 +31,22 @@ function useAction() {
 }
 
 function DirectInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
-  const { me, keyring } = useSession();
+  const { me, messenger } = useSession();
   const act = useAction();
   const router = useRouter();
   const peer = peerOf(chat, me.id);
   const contact = useContacts().data?.find((c) => c.id === peer?.id);
   const number = useQuery({
-    queryKey: ["safety", peer?.publicKey],
-    queryFn: () => safetyNumber(keyring.identity.publicKey, peer!.publicKey!),
-    enabled: !!peer?.publicKey,
+    queryKey: ["safety", peer?.id, peer?.identityKey],
+    queryFn: async () => {
+      if (peer!.identityKey) {
+        await messenger.trust.see(peer!.id, peer!.identityKey);
+      }
+      const mine = base64(messenger.device.account.publicKey);
+      return (await messenger.trust.safetyNumber(mine, peer!.id)) ?? null;
+    },
+    enabled: !!peer,
+    networkMode: "always",
   });
   if (!peer) return <p className="text-muted">This account was deleted.</p>;
   const leave = () => {
@@ -100,7 +107,7 @@ function DirectInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
 }
 
 function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
-  const { me } = useSession();
+  const { me, messenger } = useSession();
   const act = useAction();
   const router = useRouter();
   const contacts = useContacts();
@@ -215,7 +222,11 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
               <button
                 className="text-xs text-red-500 underline"
                 onClick={() =>
-                  act(() => ChatsService.removeMember(chat.id, user.id))
+                  act(async () => {
+                    await ChatsService.removeMember(chat.id, user.id);
+                    // new keys that the removed member never sees
+                    await messenger.reconcile(chat.id);
+                  })
                 }
               >
                 Remove
@@ -229,9 +240,13 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
         <select
           className="field"
           value=""
-          onChange={(e) =>
-            act(() => ChatsService.addMember(chat.id, Number(e.target.value)))
-          }
+          onChange={(e) => {
+            const userId = Number(e.target.value);
+            void act(async () => {
+              await ChatsService.addMember(chat.id, userId);
+              await messenger.establish(chat.id, [userId]);
+            });
+          }}
         >
           <option value="" disabled>
             Add a member...
@@ -247,8 +262,11 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
       <button
         className="btn-ghost"
         onClick={() =>
-          confirm("Leave this group?") &&
-          act(() => ChatsService.removeMember(chat.id, me.id), leave)
+          confirm("Leave this group? Its messages are removed from this device.") &&
+          act(async () => {
+            await ChatsService.removeMember(chat.id, me.id);
+            await messenger.forget(chat.id);
+          }, leave)
         }
       >
         Leave group
@@ -258,7 +276,10 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
           className="btn-danger"
           onClick={() =>
             confirm("Delete this group for everyone?") &&
-            act(() => ChatsService.deleteGroup(chat.id), leave)
+            act(async () => {
+              await ChatsService.deleteGroup(chat.id);
+              await messenger.forget(chat.id);
+            }, leave)
           }
         >
           Delete group

@@ -47,8 +47,17 @@ export class DevicesService {
     }
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { identityKey: dto.identityKey, identityBackup: dto.backup },
+      data: {
+        identityKey: dto.identityKey,
+        identityBackup: dto.backup,
+        storyKey: dto.storyKey,
+        storyKeySignature: dto.storyKeySignature,
+      },
     });
+    // status keys sent to the old account key can no longer be opened
+    if (replaced) {
+      await this.prisma.statusKey.deleteMany({ where: { userId: user.id } });
+    }
     if (replaced) await this.announce(user.id);
     return { identityKey: dto.identityKey, replaced };
   }

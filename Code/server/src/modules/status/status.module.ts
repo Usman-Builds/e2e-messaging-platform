@@ -19,7 +19,9 @@ import {
   ArrayMinSize,
   IsArray,
   IsBase64,
+  IsInt,
   IsOptional,
+  IsString,
   IsUUID,
   MaxLength,
   ValidateNested,
@@ -29,7 +31,6 @@ import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccessService } from '../access/access.service';
-import { WrappedKeyDto } from '../keys/dto';
 import { MediaModule } from '../media/media.module';
 import { MediaService } from '../media/media.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -37,16 +38,22 @@ import { RealtimeService } from '../realtime/realtime.service';
 
 const LIFETIME_MS = 24 * 60 * 60 * 1000;
 
+class StatusKeyDto {
+  @IsInt() userId: number;
+  @IsString() @MaxLength(4000) wrappedKey: string;
+}
+
 class CreateStatusDto {
   @IsBase64() @MaxLength(20_000) ciphertext: string;
   @IsBase64() @MaxLength(32) iv: string;
+  @IsBase64() @MaxLength(128) signature: string;
   @IsOptional() @IsUUID() mediaId?: string;
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)
   @ValidateNested({ each: true })
-  @Type(() => WrappedKeyDto)
-  keys: WrappedKeyDto[];
+  @Type(() => StatusKeyDto)
+  keys: StatusKeyDto[];
 }
 
 /** 24-hour stories, each encrypted with its own key wrapped per viewer. */
@@ -74,9 +81,9 @@ class StatusService {
     }
     const me = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { publicKey: true },
+      select: { identityKey: true },
     });
-    if (!me.publicKey) {
+    if (!me.identityKey) {
       throw new BadRequestException('Set up your encryption keys first');
     }
     if (dto.mediaId) {
@@ -90,14 +97,13 @@ class StatusService {
         userId,
         ciphertext: dto.ciphertext,
         iv: dto.iv,
+        signature: dto.signature,
         mediaId: dto.mediaId,
         expiresAt: new Date(Date.now() + LIFETIME_MS),
         keys: {
           create: dto.keys.map((k) => ({
             userId: k.userId,
             wrappedKey: k.wrappedKey,
-            iv: k.iv,
-            wrapperPublicKey: me.publicKey!,
           })),
         },
       },

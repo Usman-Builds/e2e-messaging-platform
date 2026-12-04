@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
 import { ChatsService } from "@/src/services/chats.service";
+import { useSession } from "../../providers/E2EProvider";
 import Avatar from "../../ui/Avatar";
 import { Column } from "../../ui/Panel";
 
@@ -20,6 +21,7 @@ export default function NewGroup({
   onDone: () => void;
 }) {
   const router = useRouter();
+  const { messenger } = useSession();
   const client = useQueryClient();
   const contacts = useContacts();
   const [name, setName] = useState("");
@@ -36,6 +38,10 @@ export default function NewGroup({
         description: description.trim() || undefined,
         memberIds: members,
       });
+      // set up the encrypted conversation with exactly the people chosen
+      await messenger
+        .establish(group.id, members)
+        .catch((error) => console.warn("Messaging:", error));
       void client.invalidateQueries({ queryKey: ["chats"] });
       onDone();
       router.push(`/chats/${group.id}`);

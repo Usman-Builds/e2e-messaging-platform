@@ -15,18 +15,23 @@ import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
 import { time } from "@/src/lib/format";
 import { typeFor, uploadEncrypted } from "@/src/lib/media";
-import { openStory, postStory } from "@/src/lib/stories";
+import { openStory, sealStory } from "@/src/lib/messaging/stories";
 import { StatusService } from "@/src/services/misc.service";
 import type { Story } from "@/src/types/api";
 
 /** Full-screen story viewer. */
 function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
-  const { me, keyring } = useSession();
+  const { me, messenger } = useSession();
   const client = useQueryClient();
   const contacts = useContacts();
   const content = useQuery({
     queryKey: ["story", story.id],
-    queryFn: () => openStory(keyring, story),
+    queryFn: () =>
+      openStory(messenger.device.account, me.id, messenger.trust, {
+        ...story,
+        authorKey: story.user.identityKey,
+        wrappedKey: story.key.wrappedKey,
+      }),
     retry: false,
   });
   const own = story.userId === me.id;
@@ -71,7 +76,9 @@ function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
         </button>
       </div>
       <div className="flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 text-center">
-        {content.isError && <p className="text-muted">Cannot decrypt</p>}
+        {content.isError && (
+          <p className="text-muted">{errorMessage(content.error)}</p>
+        )}
         {content.data?.file && (
           <Attachment
             file={content.data.file}
@@ -94,7 +101,7 @@ function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
 }
 
 function Composer({ onClose }: { onClose: () => void }) {
-  const { keyring } = useSession();
+  const { me, messenger } = useSession();
   const client = useQueryClient();
   const contacts = useContacts();
   const [text, setText] = useState("");
@@ -105,10 +112,18 @@ function Composer({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await postStory(keyring, contacts.data ?? [], {
-        text: text.trim() || undefined,
-        file: file ? await uploadEncrypted(file, file.name) : undefined,
-      });
+      await StatusService.create(
+        await sealStory(
+          messenger.device.account,
+          me.id,
+          messenger.trust,
+          contacts.data ?? [],
+          {
+            text: text.trim() || undefined,
+            file: file ? await uploadEncrypted(file, file.name) : undefined,
+          },
+        ),
+      );
       await client.invalidateQueries({ queryKey: ["status"] });
       toast.success("Status posted");
       onClose();

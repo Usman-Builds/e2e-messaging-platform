@@ -1,17 +1,14 @@
 import { Module } from '@nestjs/common';
-import { MediaModule } from '../media/media.module';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './chats.service';
 import { GroupsController } from './groups.controller';
 import { GroupsService } from './groups.service';
 import { MembershipService } from './membership.service';
-import { MessagesController } from './messages.controller';
-import { MessagesService } from './messages.service';
+import { SearchController } from './search.controller';
 
 @Module({
-  imports: [MediaModule],
-  controllers: [ChatsController, GroupsController, MessagesController],
-  providers: [ChatsService, GroupsService, MessagesService, MembershipService],
-  exports: [ChatsService, GroupsService, MessagesService, MembershipService],
+  controllers: [ChatsController, GroupsController, SearchController],
+  providers: [ChatsService, GroupsService, MembershipService],
+  exports: [ChatsService, GroupsService, MembershipService],
 })
 export class ChatsModule {}

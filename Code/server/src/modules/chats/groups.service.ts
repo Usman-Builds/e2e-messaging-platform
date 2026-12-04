@@ -88,15 +88,9 @@ export class GroupsService {
     if (members.includes(targetId)) {
       throw new BadRequestException('Already a member');
     }
-    await this.prisma.$transaction([
-      this.prisma.participant.create({
-        data: { conversationId: groupId, userId: targetId },
-      }),
-      this.prisma.conversation.update({
-        where: { id: groupId },
-        data: { needsRekey: true },
-      }),
-    ]);
+    await this.prisma.participant.create({
+      data: { conversationId: groupId, userId: targetId },
+    });
     await this.announce([targetId], groupId, userId);
     await this.broadcast(groupId, true);
     return this.chats.get(userId, groupId);
@@ -167,14 +161,11 @@ export class GroupsService {
     for (const row of rows) await this.detach(userId, row.conversationId);
   }
 
-  /** Removes a member, hands over ownership and forces a new group key. */
+  /** Removes a member and hands over ownership; devices then rekey. */
   private async detach(userId: number, groupId: number) {
     await this.prisma.$transaction(async (tx) => {
       const leaving = await tx.participant.delete({
         where: { conversationId_userId: { conversationId: groupId, userId } },
-      });
-      await tx.conversationKey.deleteMany({
-        where: { conversationId: groupId, userId },
       });
       const heir = await tx.participant.findFirst({
         where: { conversationId: groupId },
@@ -196,10 +187,6 @@ export class GroupsService {
           data: { role: 'OWNER' },
         });
       }
-      await tx.conversation.update({
-        where: { id: groupId },
-        data: { needsRekey: true },
-      });
     });
     await this.broadcast(groupId, true);
   }
@@ -213,11 +200,11 @@ export class GroupsService {
     }
   }
 
-  private async broadcast(groupId: number, keysChanged = false) {
+  private async broadcast(groupId: number, membersChanged = false) {
     const members = await this.membership.memberIds(groupId);
     this.chats.changed(members, groupId);
-    if (keysChanged) {
-      this.realtime.emitToUsers(members, 'key:update', { chatId: groupId });
+    if (membersChanged) {
+      this.realtime.emitToUsers(members, 'mls:update', { chatId: groupId });
     }
   }
 }

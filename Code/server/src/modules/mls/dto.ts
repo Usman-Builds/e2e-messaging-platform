@@ -8,6 +8,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
   Min,
@@ -21,6 +22,8 @@ export class IdentityDto {
   @IsBase64() @MaxLength(128) identityKey: string;
   /** the secret half, encrypted by the client; opaque here */
   @IsString() @MaxLength(4000) backup: string;
+  @IsBase64() @MaxLength(4000) storyKey: string;
+  @IsBase64() @MaxLength(128) storyKeySignature: string;
 }
 
 export class RegisterDeviceDto {
@@ -71,6 +74,14 @@ export class MlsMessageDto {
   @IsBase64() @MaxLength(90_000) data: string;
   /** false for receipts, reactions and other traffic nobody is alerted to */
   @IsOptional() @IsBoolean() notify?: boolean;
+  /** uploads the recipients may download */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID('all', { each: true })
+  mediaIds?: string[];
+  /** shortens how long they stay available, for disappearing messages */
+  @IsOptional() @IsInt() @Min(1) mediaSeconds?: number;
 }
 
 export class AckItemDto {

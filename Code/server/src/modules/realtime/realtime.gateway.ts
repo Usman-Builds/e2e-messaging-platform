@@ -1,4 +1,4 @@
-import { HttpException, ValidationPipe } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -14,16 +14,8 @@ import { AccessService } from '../access/access.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SessionService } from '../auth/session.service';
 import { CallsService } from '../calls/calls.service';
-import { DeliveredDto, SendMessageDto } from '../chats/dto';
 import { MembershipService } from '../chats/membership.service';
-import { MessagesService } from '../chats/messages.service';
 import { RealtimeService } from './realtime.service';
-
-const validator = new ValidationPipe({
-  whitelist: true,
-  forbidNonWhitelisted: true,
-  transform: true,
-});
 
 /**
  * Socket.IO entry point. Clients authenticate with `auth: { token }`; handlers
@@ -38,7 +30,6 @@ export class RealtimeGateway
     private readonly sessions: SessionService,
     private readonly access: AccessService,
     private readonly membership: MembershipService,
-    private readonly messages: MessagesService,
     private readonly calls: CallsService,
     private readonly prisma: PrismaService,
   ) {}
@@ -104,23 +95,6 @@ export class RealtimeGateway
     }
   }
 
-  @SubscribeMessage('message:send')
-  send(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
-    return this.respond(async () => {
-      const { chatId, ...payload } = body ?? {};
-      const dto: SendMessageDto = await validator.transform(payload, {
-        type: 'body',
-        metatype: SendMessageDto,
-      });
-      return this.messages.send(socket.data.user.id, Number(chatId), dto);
-    });
-  }
-
-  @SubscribeMessage('group:message')
-  sendGroup(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
-    return this.send(socket, body);
-  }
-
   @SubscribeMessage('message:typing')
   typing(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
     return this.respond(async () => {
@@ -145,24 +119,6 @@ export class RealtimeGateway
   @SubscribeMessage('group:typing')
   groupTyping(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
     return this.typing(socket, body);
-  }
-
-  @SubscribeMessage('message:delivered')
-  delivered(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
-    return this.respond(async () => {
-      const dto: DeliveredDto = await validator.transform(body, {
-        type: 'body',
-        metatype: DeliveredDto,
-      });
-      await this.messages.markDelivered(socket.data.user.id, dto.messageIds);
-    });
-  }
-
-  @SubscribeMessage('message:read')
-  read(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
-    return this.respond(() =>
-      this.messages.markRead(socket.data.user.id, Number(body?.chatId)),
-    );
   }
 
   @SubscribeMessage('call:alive')

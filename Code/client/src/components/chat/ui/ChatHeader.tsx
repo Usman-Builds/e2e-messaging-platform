@@ -12,6 +12,7 @@ import {
 } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
+import { useMessages } from "@/src/hooks/useChats";
 import { chatAvatar, chatName, peerOf, presence } from "@/src/lib/format";
 import { ChatsService } from "@/src/services/chats.service";
 import type { Chat } from "@/src/types/api";
@@ -42,7 +43,7 @@ export default function ChatHeader({
   onInfo: () => void;
   onSearch: () => void;
 }) {
-  const { me } = useSession();
+  const { me, messenger } = useSession();
   const { typing } = useRealtime();
   const { start } = useCalls();
   const client = useQueryClient();
@@ -51,15 +52,13 @@ export default function ChatHeader({
   const peer = peerOf(chat, me.id);
   const name = chatName(chat, me.id);
 
-  const pins = useQuery({
-    queryKey: ["pins", chat.id],
-    queryFn: () => ChatsService.pins(chat.id),
-    enabled: dialog === "pins",
-  });
+  const history = useMessages(chat.id);
+  const pins = history.data?.filter((m) => m.pinned);
   const scheduled = useQuery({
     queryKey: ["scheduled", chat.id],
-    queryFn: () => ChatsService.scheduled(chat.id),
+    queryFn: () => messenger.scheduled(chat.id),
     enabled: dialog === "scheduled",
+    networkMode: "always",
     gcTime: 0,
   });
 
@@ -163,7 +162,7 @@ export default function ChatHeader({
         <MessageListModal
           title="Pinned messages"
           empty="Nothing pinned"
-          messages={pins.data}
+          messages={pins}
           chats={[chat]}
           onClose={close}
         />
@@ -179,7 +178,7 @@ export default function ChatHeader({
             label: "Cancel",
             run: (m) =>
               act(async () => {
-                await ChatsService.remove(chat.id, m.id, "me");
+                await messenger.deleteForMe(chat.id, m.id);
                 await scheduled.refetch();
               }),
           }}
