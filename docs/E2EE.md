@@ -2,7 +2,7 @@
 
 Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
 
-**The app does not fully meet that document.** Messages, files, stories, group details and call set-up are end-to-end encrypted, devices are linked through one another and account keys are published in a transparency log. Still missing: an independent audit and the other proof in §13, sealed sender, encrypted profiles and private contact discovery (§12), and group calls (§6). The protocol is described in `PROTOCOL.md`.
+**The app does not fully meet that document.** Messages, files, stories, group details, call set-up and group call media are end-to-end encrypted, devices are linked through one another and account keys are published in a transparency log. Still missing: an independent audit and the other proof in §13, sealed sender, encrypted profiles and private contact discovery (§12). The protocol is described in `PROTOCOL.md`.
 
 ## Decisions (2026-12-04)
 
@@ -30,7 +30,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 5 | File size padding | Met: padded to size buckets before encryption | |
 | 6 | Call signalling over the encrypted channel | Met | |
 | 6 | Call verification code | Met: four symbols from the MLS exporter and both DTLS fingerprints | |
-| 6 | Group calls with SFrame | No group calls | |
+| 6 | Group calls the media server cannot read | Met with our own frame format modelled on SFrame, not the RFC 9605 wire format: each frame is encrypted under a per-participant key from the chat's MLS group. Tested through the live media server between browsers on one machine | |
 | 7 | Safety numbers | Met | |
 | 7 | Warning when a contact's key changes | Met | |
 | 7 | QR comparison and marking a contact verified | Met | |
@@ -80,7 +80,7 @@ A key must be in the transparency log to be accepted at first contact. Comparing
 
 - **Outside proof (§13)**: an independent audit, including of `ts-mls`; a bug bounty; reproducible builds. These need other people or a release process.
 - **Metadata (§12)**: sealed sender, encrypted profiles, private contact discovery.
-- **Group calls (§6)**: not offered. Adding them with a media server would require SFrame.
+- **Group calls (§6)**: the media server sees who is in a call, their network addresses and the size and timing of frames. Frames are not signed per sender, so a member working with the server could pose as another member. The frame format has had no outside review.
 
 ## Disqualifiers in the document
 

@@ -35,6 +35,14 @@ services:
         sync: false
       - key: CLOUDFLARE_TURN_API_TOKEN
         sync: false
+      - key: CLOUDFLARE_SFU_APP_ID
+        sync: false
+      - key: CLOUDFLARE_SFU_APP_SECRET
+        sync: false
+      - key: GROUP_CALL_MAX_PARTICIPANTS
+        value: "8"
+      - key: GROUP_CALL_MAX_MINUTES
+        value: "120"
 
   - type: web
     name: privy-web

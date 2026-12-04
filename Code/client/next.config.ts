@@ -17,7 +17,9 @@ const csp = [
   "media-src 'self' blob: mediastream:",
   "font-src 'self' data:",
   `connect-src 'self' ${api} ${api.replace(/^http/, "ws")} https://api.cloudinary.com`,
-  "worker-src 'self'",
+  // the bundler starts the call encryption worker from a blob, which is held
+  // to this same policy
+  "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -67,5 +67,8 @@ export const ENDPOINTS = {
     START: (type: "voice" | "video") => `/calls/${type}`,
     ACTION: (id: Id, action: "answer" | "reject" | "end") =>
       `/calls/${id}/${action}`,
+    GROUP: "/calls/group",
+    GROUP_SETTINGS: "/calls/group/settings",
+    GROUP_ACTION: (id: Id, action: string) => `/calls/group/${id}/${action}`,
   },
 } as const;

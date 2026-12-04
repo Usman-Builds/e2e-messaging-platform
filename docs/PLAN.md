@@ -40,7 +40,7 @@ Source specs: `Documents/Features.docx`, `Documents/Endpoints.docx`.
 - Client: encryption and call tests, engine tests against a running API, type check, lint and production build.
 - Both apps together, against a disposable database, driven by separate headless browsers: sign-up, contacts, direct and group chat, replies, reactions, pins, stars, forwarding, deletion, scheduling, disappearing messages, images, voice notes, search, member removal, safety numbers, calls with fake media devices and matching call codes, status, notifications, theme, linking a second device, logout and unlock, and catching up after being away.
 
-Not exercised against real providers: Google sign-in, browser push delivery, SMTP, Twilio and TURN. Calls were only tested between browsers on one machine.
+Not exercised against real providers: Google sign-in, browser push delivery, SMTP and Twilio. The Cloudflare media server and TURN relay have been, but calls were only tested between browsers on one machine.
 
 ## Known limits
 
@@ -53,6 +53,6 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - `ts-mls` has had no formal security audit.
 - Every device downloads the whole key transparency log.
 - Group names and pictures reach a newly added device only once the member who added it is next online; until then it shows "Group".
-- Calls are one-to-one.
+- Group calls need Cloudflare Realtime and a browser that exposes encoded frames. They have been tested through Cloudflare with up to three Chrome browsers on one machine, not across networks or in other browsers. They send plain Opus, without the redundant audio of one-to-one calls, and one video quality for everyone.
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
 - The requirements in `Documents/` are not met yet; see `E2EE.md`.

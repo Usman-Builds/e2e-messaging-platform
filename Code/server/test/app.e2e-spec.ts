@@ -10,6 +10,10 @@ import {
   ABANDON_TIMEOUT_MS,
   CallsService,
 } from '../src/modules/calls/calls.service';
+import { GroupCallsService } from '../src/modules/calls/group-calls.service';
+import { Sfu } from '../src/modules/calls/sfu';
+import { GroupCallsService } from '../src/modules/calls/group-calls.service';
+import { Sfu } from '../src/modules/calls/sfu';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 interface User {
@@ -28,6 +32,48 @@ const account = (name: string) => ({
 });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Stands in for the Cloudflare SFU, remembering what is flowing where. */
+class FakeSfu {
+  configured = true;
+  private sessions = 0;
+  private places = 0;
+  /** open mids per session */
+  open = new Map<string, Set<string>>();
+  answers: string[] = [];
+  /** closing never gets an answer, as with a connection already gone */
+  silent = false;
+
+  createSession() {
+    const id = `session-${++this.sessions}`;
+    this.open.set(id, new Set());
+    return Promise.resolve(id);
+  }
+
+  publish(id: string, _offer: string, tracks: { mid: string }[]) {
+    tracks.forEach((t) => this.open.get(id)!.add(t.mid));
+    return Promise.resolve('sfu-answer');
+  }
+
+  pull(id: string, wanted: { sessionId: string; trackName: string }[]) {
+    const tracks = wanted.map((w) => {
+      const mid = `r${++this.places}`;
+      this.open.get(id)!.add(mid);
+      return { ...w, mid };
+    });
+    return Promise.resolve({ offer: 'sfu-offer', tracks });
+  }
+
+  answer(_id: string, sdp: string) {
+    this.answers.push(sdp);
+    return Promise.resolve();
+  }
+
+  close(id: string, mids: string[]) {
+    mids.forEach((m) => this.open.get(id)?.delete(m));
+    return this.silent ? new Promise<void>(() => {}) : Promise.resolve();
+  }
+}
+
 describe('Privy API', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -36,6 +82,7 @@ describe('Privy API', () => {
   let bob: User;
   let cat: User;
   const sockets: Socket[] = [];
+  const sfu = new FakeSfu();
 
   const api = (user?: User) => {
     const send =
@@ -97,7 +144,10 @@ describe('Privy API', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(Sfu)
+      .useValue(sfu)
+      .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({
       logger: ['error'],
     });
@@ -756,6 +806,180 @@ describe('Privy API', () => {
       expect(await state(mia)).toMatchObject({ exists: false });
       await commit(mia, 0).expect(200);
       await send(mia, 1, 'again').expect(201);
+    });
+  });
+
+  describe('group calls', () => {
+    let people: User[];
+    let gus: User;
+    let hal: User;
+    let ivy: User;
+    let chatId: number;
+    let direct: number;
+    const device = (user: User) => `call-device-${user.username}-0000000000`;
+    const call = (user: User, id: number, action: string, body?: object) =>
+      api(user).post(`/calls/group/${id}/${action}`, body);
+    const offer = (kinds = ['audio', 'video']) => ({
+      sdp: 'offer',
+      tracks: kinds.map((kind, i) => ({ mid: String(i), kind })),
+    });
+    const start = async (user: User, type = 'VIDEO') =>
+      (
+        await api(user)
+          .post('/calls/group', { conversationId: chatId, type })
+          .expect(201)
+      ).body;
+    /** Joins, sends and reports the connection up. */
+    const take = async (user: User, id: number) => {
+      await call(user, id, 'join').expect(200);
+      await call(user, id, 'publish', offer()).expect(200);
+      await call(user, id, 'ready').expect(204);
+    };
+    const flowing = () =>
+      [...sfu.open.values()].reduce((n, m) => n + m.size, 0);
+    const active = async (user: User) =>
+      (await api(user).get('/calls/group').expect(200)).body;
+    const calls = () => app.get(GroupCallsService);
+
+    beforeAll(async () => {
+      people = [];
+      for (const name of ['gus', 'hal', 'ivy']) {
+        const user = await createUser(name);
+        await api(user).put('/mls/identity', account(name)).expect(200);
+        await api(user)
+          .post('/mls/devices', {
+            id: device(user),
+            name,
+            signatureKey: b64(name),
+          })
+          .expect(201);
+        people.push(user);
+      }
+      [gus, hal, ivy] = people;
+      for (const other of [hal, ivy]) {
+        await api(gus).post('/contacts', { username: other.username });
+        await api(other).post('/contacts', { username: 'gus' });
+      }
+      chatId = (
+        await api(gus)
+          .post('/groups', { memberIds: [hal.id, ivy.id] })
+          .expect(201)
+      ).body.id;
+      direct = (await api(gus).post('/chats', { userId: hal.id }).expect(201))
+        .body.id;
+    });
+
+    it('rings a group once and lets only members take part', async () => {
+      await api(gus)
+        .post('/calls/group', { conversationId: direct, type: 'VOICE' })
+        .expect(400);
+      const halSocket = await connect(hal);
+      const ring = next(halSocket, 'call:group');
+      const first = await start(gus);
+      expect(await ring).toMatchObject({ id: first.id, status: 'RINGING' });
+      halSocket.disconnect();
+      expect((await start(hal)).id).toBe(first.id);
+      await call(ann, first.id, 'join').expect(404);
+      // the one-to-one routes do not reach group calls
+      await api(gus).post(`/calls/${first.id}/end`).expect(404);
+      await call(gus, first.id, 'publish', offer()).expect(400);
+      await call(gus, first.id, 'join').expect(200);
+      await call(gus, first.id, 'leave').expect(204);
+      const [record] = (await api(hal).get('/calls').expect(200)).body;
+      expect(record).toMatchObject({ id: first.id, status: 'MISSED' });
+      expect(record.peer).toBeUndefined();
+      const second = await start(gus);
+      await calls().sweep(Date.now() + 61_000);
+      expect(second.id).not.toBe(first.id);
+      expect(await active(gus)).toEqual([]);
+    });
+
+    it('connects participants to each other and cuts off leavers', async () => {
+      const { id } = await start(gus);
+      await take(gus, id);
+      // nothing to receive yet
+      expect((await call(gus, id, 'subscribe').expect(200)).body).toEqual({
+        tracks: [],
+      });
+      await take(hal, id);
+      expect((await active(gus))[0]).toMatchObject({ status: 'ONGOING' });
+      // someone in a group call is busy for a one-to-one call
+      await api(gus)
+        .post('/calls/voice', { conversationId: direct })
+        .expect(400);
+      const got = (await call(gus, id, 'subscribe').expect(200)).body;
+      expect(got.sdp).toBe('sfu-offer');
+      expect(got.tracks).toMatchObject([
+        { userId: hal.id, kind: 'audio', deviceId: device(hal) },
+        { userId: hal.id, kind: 'video', deviceId: device(hal) },
+      ]);
+      expect(got.tracks[0]).not.toHaveProperty('sessionId');
+      await api(gus)
+        .put(`/calls/group/${id}/answer`, { sdp: 'browser-answer' })
+        .expect(204);
+      expect(sfu.answers).toContain('browser-answer');
+      expect(
+        (await call(gus, id, 'subscribe').expect(200)).body.tracks,
+      ).toEqual([]);
+      await call(hal, id, 'subscribe').expect(200);
+      expect(flowing()).toBe(8);
+      await call(hal, id, 'leave').expect(204);
+      // neither hal's own tracks nor gus's copies of them are left
+      expect(flowing()).toBe(2);
+      await call(hal, id, 'subscribe').expect(400);
+      await call(gus, id, 'leave').expect(204);
+      expect(flowing()).toBe(0);
+      expect(await active(gus)).toEqual([]);
+    });
+
+    it('checks what it is asked to send, and how many may join', async () => {
+      const { id } = await start(gus, 'VOICE');
+      await call(gus, id, 'join').expect(200);
+      await call(gus, id, 'publish', offer()).expect(400);
+      await call(gus, id, 'publish', {
+        sdp: 'offer',
+        tracks: [{ mid: '../x', kind: 'audio' }],
+      }).expect(400);
+      await call(gus, id, 'publish', offer(['audio'])).expect(200);
+      process.env.GROUP_CALL_MAX_PARTICIPANTS = '1';
+      await call(hal, id, 'join').expect(409);
+      delete process.env.GROUP_CALL_MAX_PARTICIPANTS;
+      await call(hal, id, 'join').expect(200);
+      await calls().sweep(Date.now() + 121 * 60_000);
+      expect(flowing()).toBe(0);
+      expect(await active(gus)).toEqual([]);
+    });
+
+    it('does not wait on the media server to let people hang up', async () => {
+      const { id } = await start(gus);
+      await take(gus, id);
+      await take(hal, id);
+      await call(gus, id, 'subscribe').expect(200);
+      sfu.silent = true;
+      await call(gus, id, 'leave').expect(204);
+      await call(hal, id, 'leave').expect(204);
+      sfu.silent = false;
+      expect(await active(gus)).toEqual([]);
+      const again = await start(gus, 'VOICE');
+      expect(again).toMatchObject({ type: 'VOICE', participants: [] });
+      expect(again.id).not.toBe(id);
+      await calls().sweep(Date.now() + 61_000);
+    });
+
+    it('drops those removed from the group, and the vanished', async () => {
+      const { id } = await start(gus);
+      for (const user of people) await take(user, id);
+      for (const user of people) await call(user, id, 'subscribe').expect(200);
+      expect(flowing()).toBe(18);
+      await api(gus)
+        .delete(`/groups/${chatId}/participants/${ivy.id}`)
+        .expect(200);
+      await calls().sweep();
+      expect(flowing()).toBe(8);
+      await call(ivy, id, 'join').expect(404);
+      await calls().sweep(Date.now() + ABANDON_TIMEOUT_MS + 1);
+      expect(flowing()).toBe(0);
+      expect(await active(gus)).toEqual([]);
     });
   });
 });

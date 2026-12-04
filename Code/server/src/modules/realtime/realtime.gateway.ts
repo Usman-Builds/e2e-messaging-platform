@@ -14,6 +14,7 @@ import { AccessService } from '../access/access.service';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SessionService } from '../auth/session.service';
 import { CallsService } from '../calls/calls.service';
+import { GroupCallsService } from '../calls/group-calls.service';
 import { MembershipService } from '../chats/membership.service';
 import { RealtimeService } from './realtime.service';
 
@@ -31,6 +32,7 @@ export class RealtimeGateway
     private readonly access: AccessService,
     private readonly membership: MembershipService,
     private readonly calls: CallsService,
+    private readonly groupCalls: GroupCallsService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -125,6 +127,13 @@ export class RealtimeGateway
   alive(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
     return this.respond(() =>
       this.calls.alive(socket.data.user.id, Number(body?.callId)),
+    );
+  }
+
+  @SubscribeMessage('call:group:alive')
+  groupAlive(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
+    return this.respond(() =>
+      this.groupCalls.alive(socket.data.user, Number(body?.callId)),
     );
   }
 

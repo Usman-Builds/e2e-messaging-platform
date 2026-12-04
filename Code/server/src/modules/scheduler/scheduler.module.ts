@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { CallsModule } from '../calls/calls.module';
 import { CallsService } from '../calls/calls.service';
+import { GroupCallsService } from '../calls/group-calls.service';
 import { MediaModule } from '../media/media.module';
 import { MediaService } from '../media/media.service';
 import { DeliveryService } from '../mls/delivery.service';
@@ -29,6 +30,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly calls: CallsService,
+    private readonly groupCalls: GroupCallsService,
     private readonly deliveries: DeliveryService,
   ) {}
 
@@ -46,6 +48,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
     try {
       await this.calls.expireUnanswered();
       await this.calls.expireAbandoned();
+      await this.groupCalls.sweep();
       await this.deliveries.expire();
       await this.prisma.status.deleteMany({
         where: { expiresAt: { lte: new Date() } },
