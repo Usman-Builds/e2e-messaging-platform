@@ -45,7 +45,8 @@ export default function ChatHeader({
 }) {
   const { me, messenger } = useSession();
   const { typing } = useRealtime();
-  const { start } = useCalls();
+  const { start, groupCalls, ongoing, join } = useCalls();
+  const call = ongoing.find((c) => c.conversationId === chat.id);
   const client = useQueryClient();
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
@@ -86,125 +87,143 @@ export default function ChatHeader({
   }
 
   return (
-    <header className="z-10 flex h-[60px] shrink-0 items-center gap-1 bg-header px-2 md:px-4">
-      <Link href="/chats" className="icon-btn md:!hidden" aria-label="Back">
-        <FaArrowLeft />
-      </Link>
-      <button
-        className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
-        onClick={onInfo}
-      >
-        <Avatar
-          size="sm"
-          name={name}
-          src={chatAvatar(chat, me.id)}
-          group={chat.type === "GROUP"}
-        />
-        <div className="min-w-0">
-          <p className="truncate leading-5">{name}</p>
-          <p className="truncate text-[13px] text-muted">
-            {subtitle}
-            {chat.disappearingSeconds ? " · disappearing messages on" : ""}
-          </p>
-        </div>
-      </button>
+    <>
+      <header className="z-10 flex h-[60px] shrink-0 items-center gap-1 bg-header px-2 md:px-4">
+        <Link href="/chats" className="icon-btn md:!hidden" aria-label="Back">
+          <FaArrowLeft />
+        </Link>
+        <button
+          className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
+          onClick={onInfo}
+        >
+          <Avatar
+            size="sm"
+            name={name}
+            src={chatAvatar(chat, me.id)}
+            group={chat.type === "GROUP"}
+          />
+          <div className="min-w-0">
+            <p className="truncate leading-5">{name}</p>
+            <p className="truncate text-[13px] text-muted">
+              {subtitle}
+              {chat.disappearingSeconds ? " · disappearing messages on" : ""}
+            </p>
+          </div>
+        </button>
 
-      {chat.type === "DIRECT" && (
-        <>
-          <button
-            className="icon-btn"
-            title="Video call"
-            onClick={() => start(chat, "video")}
-          >
-            <FaVideo size={19} />
-          </button>
-          <button
-            className="icon-btn"
-            title="Voice call"
-            onClick={() => start(chat, "voice")}
-          >
-            <FaPhone size={17} />
-          </button>
-        </>
-      )}
-      <button className="icon-btn" title="Search in chat" onClick={onSearch}>
-        <FaSearch size={17} />
-      </button>
-      <Menu label="Chat options" icon={<FaEllipsisV />}>
-        <MenuItem label="Chat info" onClick={onInfo} />
-        <MenuItem label="Search" onClick={onSearch} />
-        <MenuItem label="Pinned messages" onClick={() => setDialog("pins")} />
-        <MenuItem
-          label="Scheduled messages"
-          onClick={() => setDialog("scheduled")}
-        />
-        <MenuItem
-          label="Disappearing messages"
-          onClick={() => setDialog("timer")}
-        />
-        <MenuItem
-          label={chat.me.pinned ? "Unpin chat" : "Pin chat"}
-          onClick={() => act(() => ChatsService.pin(chat.id, !chat.me.pinned))}
-        />
-        <MenuItem
-          label={chat.me.muted ? "Unmute" : "Mute notifications"}
-          onClick={() => act(() => ChatsService.mute(chat.id, !chat.me.muted))}
-        />
-        <MenuItem
-          label={chat.me.archived ? "Unarchive" : "Archive"}
-          onClick={() =>
-            act(() => ChatsService.archive(chat.id, !chat.me.archived))
-          }
-        />
-      </Menu>
-
-      {dialog === "pins" && (
-        <MessageListModal
-          title="Pinned messages"
-          empty="Nothing pinned"
-          messages={pins}
-          chats={[chat]}
-          onClose={close}
-        />
-      )}
-      {dialog === "scheduled" && (
-        <MessageListModal
-          title="Scheduled messages"
-          empty="Nothing scheduled"
-          messages={scheduled.data}
-          chats={[chat]}
-          onClose={close}
-          action={{
-            label: "Cancel",
-            run: (m) =>
-              act(async () => {
-                await messenger.deleteForMe(chat.id, m.id);
-                await scheduled.refetch();
-              }),
-          }}
-        />
-      )}
-      {dialog === "timer" && (
-        <Modal title="Disappearing messages" onClose={close}>
-          <p className="text-sm text-muted">
-            New messages are deleted for everyone after the chosen time.
-          </p>
-          {TIMERS.map(([label, seconds]) => (
+        {(chat.type === "DIRECT" || groupCalls) && (
+          <>
             <button
-              key={label}
-              className={
-                chat.disappearingSeconds === seconds ? "btn" : "btn-ghost"
-              }
-              onClick={() => {
-                close();
-                void act(() => ChatsService.ephemeral(chat.id, seconds));
-              }}
+              className="icon-btn"
+              title="Video call"
+              onClick={() => start(chat, "video")}
             >
-              {label}
+              <FaVideo size={19} />
             </button>
-          ))}
-        </Modal>
+            <button
+              className="icon-btn"
+              title="Voice call"
+              onClick={() => start(chat, "voice")}
+            >
+              <FaPhone size={17} />
+            </button>
+          </>
+        )}
+        <button className="icon-btn" title="Search in chat" onClick={onSearch}>
+          <FaSearch size={17} />
+        </button>
+        <Menu label="Chat options" icon={<FaEllipsisV />}>
+          <MenuItem label="Chat info" onClick={onInfo} />
+          <MenuItem label="Search" onClick={onSearch} />
+          <MenuItem label="Pinned messages" onClick={() => setDialog("pins")} />
+          <MenuItem
+            label="Scheduled messages"
+            onClick={() => setDialog("scheduled")}
+          />
+          <MenuItem
+            label="Disappearing messages"
+            onClick={() => setDialog("timer")}
+          />
+          <MenuItem
+            label={chat.me.pinned ? "Unpin chat" : "Pin chat"}
+            onClick={() =>
+              act(() => ChatsService.pin(chat.id, !chat.me.pinned))
+            }
+          />
+          <MenuItem
+            label={chat.me.muted ? "Unmute" : "Mute notifications"}
+            onClick={() =>
+              act(() => ChatsService.mute(chat.id, !chat.me.muted))
+            }
+          />
+          <MenuItem
+            label={chat.me.archived ? "Unarchive" : "Archive"}
+            onClick={() =>
+              act(() => ChatsService.archive(chat.id, !chat.me.archived))
+            }
+          />
+        </Menu>
+
+        {dialog === "pins" && (
+          <MessageListModal
+            title="Pinned messages"
+            empty="Nothing pinned"
+            messages={pins}
+            chats={[chat]}
+            onClose={close}
+          />
+        )}
+        {dialog === "scheduled" && (
+          <MessageListModal
+            title="Scheduled messages"
+            empty="Nothing scheduled"
+            messages={scheduled.data}
+            chats={[chat]}
+            onClose={close}
+            action={{
+              label: "Cancel",
+              run: (m) =>
+                act(async () => {
+                  await messenger.deleteForMe(chat.id, m.id);
+                  await scheduled.refetch();
+                }),
+            }}
+          />
+        )}
+        {dialog === "timer" && (
+          <Modal title="Disappearing messages" onClose={close}>
+            <p className="text-sm text-muted">
+              New messages are deleted for everyone after the chosen time.
+            </p>
+            {TIMERS.map(([label, seconds]) => (
+              <button
+                key={label}
+                className={
+                  chat.disappearingSeconds === seconds ? "btn" : "btn-ghost"
+                }
+                onClick={() => {
+                  close();
+                  void act(() => ChatsService.ephemeral(chat.id, seconds));
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </Modal>
+        )}
+      </header>
+      {call && call.participants.length > 0 && (
+        <div className="flex shrink-0 items-center gap-3 bg-header px-4 pb-2 text-sm">
+          <span className="min-w-0 flex-1 truncate">
+            {call.type === "VIDEO" ? "Video" : "Voice"} call in progress ·{" "}
+            {call.participants.length}{" "}
+            {call.participants.length === 1 ? "person" : "people"}
+          </span>
+          <button className="btn" onClick={() => join(call)}>
+            Join call
+          </button>
+        </div>
       )}
-    </header>
+    </>
   );
 }

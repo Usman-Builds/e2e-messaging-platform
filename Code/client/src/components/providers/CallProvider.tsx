@@ -25,10 +25,11 @@ import { chatName } from "@/src/lib/format";
 import { playTone } from "@/src/lib/tones";
 import { ChatsService } from "@/src/services/chats.service";
 import { CallsService } from "@/src/services/misc.service";
-import type { Call, ServerChat } from "@/src/types/api";
+import type { Call, GroupCall, ServerChat } from "@/src/types/api";
 import { useSession } from "./E2EProvider";
 import { useRealtime } from "./RealtimeProvider";
 import CallScreen, { type CallState } from "../call/CallScreen";
+import { useGroupCalls } from "./useGroupCalls";
 
 type Signal =
   | { kind: "ready" }
@@ -46,7 +47,12 @@ interface Active {
 
 const CallContext = createContext<{
   start: (chat: ServerChat, type: "voice" | "video") => void;
-}>({ start: () => {} });
+  /** whether the server can host calls in group chats */
+  groupCalls: boolean;
+  /** group calls going on now */
+  ongoing: GroupCall[];
+  join: (call: GroupCall) => void;
+}>({ start: () => {}, groupCalls: false, ongoing: [], join: () => {} });
 
 export const useCalls = () => useContext(CallContext);
 
@@ -55,13 +61,17 @@ const signalContext = (callId: number) => `call:${callId}`;
 /** The certificates both ends will use to encrypt the media. */
 const fingerprints = (connection: RTCPeerConnection) =>
   [connection.localDescription, connection.remoteDescription].map(
-    (d) => d?.sdp.match(/^a=fingerprint:(.+)$/m)?.[1].trim().toLowerCase() ?? "",
+    (d) =>
+      d?.sdp
+        .match(/^a=fingerprint:(.+)$/m)?.[1]
+        .trim()
+        .toLowerCase() ?? "",
   );
 
 /**
- * WebRTC calls. Media is peer to peer; offers, answers and candidates are
- * encrypted with a key only the conversation's devices can derive, so the
- * server cannot substitute its own.
+ * WebRTC calls. One-to-one media is peer to peer; offers, answers and candidates
+ * are encrypted with a key only the conversation's devices can derive, so the
+ * server cannot substitute its own. Group calls are in `useGroupCalls`.
  */
 export default function CallProvider({ children }: { children: ReactNode }) {
   const { me, messenger } = useSession();
@@ -79,6 +89,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   // signals are handled one at a time, in arrival order
   const queue = useRef(Promise.resolve());
   const starting = useRef(false);
+  const inDirectCall = useCallback(
+    () => !!activeRef.current || starting.current,
+    [],
+  );
+  const group = useGroupCalls(inDirectCall);
+  const { busy: inGroupCall, start: startGroup } = group;
 
   useEffect(() => {
     activeRef.current = active;
@@ -167,7 +183,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     async (chat: ServerChat, type: "voice" | "video") => {
-      if (activeRef.current || starting.current) return;
+      if (activeRef.current || starting.current || inGroupCall()) return;
+      if (chat.type === "GROUP") return startGroup(chat, type);
       starting.current = true;
       let prepared: Awaited<ReturnType<typeof prepare>> | undefined;
       let placed = false;
@@ -196,7 +213,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         starting.current = false;
       }
     },
-    [prepare, connect, hangUp, messenger, me.id],
+    [prepare, connect, hangUp, messenger, me.id, inGroupCall, startGroup],
   );
 
   const accept = async () => {
@@ -228,7 +245,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     if (!socket) return;
 
     const incoming = async (call: Call) => {
-      if (activeRef.current) return;
+      if (activeRef.current || inGroupCall()) return;
       const chat = await ChatsService.get(call.conversationId);
       const next: Active = {
         call,
@@ -299,7 +316,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:update", updated);
       socket.off("call:signal", signalled);
     };
-  }, [socket, messenger, me.id, send, cleanup]);
+  }, [socket, messenger, me.id, send, cleanup, inGroupCall]);
 
   const toggleMute = () => {
     localRef.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
@@ -361,8 +378,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   }, [ringing]);
 
   return (
-    <CallContext.Provider value={{ start }}>
+    <CallContext.Provider
+      value={{
+        start,
+        groupCalls: group.enabled,
+        ongoing: group.ongoing,
+        join: group.join,
+      }}
+    >
       {children}
+      {group.element}
       {active && (
         <CallScreen
           key={active.call.id}

@@ -97,7 +97,9 @@ export interface Call {
   id: number;
   conversationId: number;
   callerId: number;
-  calleeId: number;
+  /** empty for group calls */
+  calleeId: number | null;
+  group: boolean;
   type: "VOICE" | "VIDEO";
   status: "RINGING" | "ONGOING" | "ENDED" | "MISSED" | "REJECTED";
   startedAt: string;
@@ -107,7 +109,30 @@ export interface Call {
 
 export interface CallRecord extends Call {
   direction: "incoming" | "outgoing";
-  peer: UserView;
+  /** the other side of a one-to-one call */
+  peer?: UserView;
+}
+
+export type TrackKind = "audio" | "video";
+
+export interface CallParticipant {
+  userId: number;
+  deviceId: string;
+  joinKey: string;
+  /** their media is flowing and can be asked for */
+  ready: boolean;
+  kinds: TrackKind[];
+}
+
+export interface GroupCall extends Call {
+  participants: CallParticipant[];
+  declined: number[];
+}
+
+export interface GroupCallSettings {
+  group: boolean;
+  maxParticipants: number;
+  maxMinutes: number;
 }
 
 export interface Story {

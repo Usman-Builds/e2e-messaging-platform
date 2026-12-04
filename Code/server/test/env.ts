@@ -20,4 +20,6 @@ Object.assign(process.env, {
   GOOGLE_CLIENT_ID: '',
   VAPID_PUBLIC_KEY: '',
   SMTP_URL: '',
+  CLOUDFLARE_TURN_KEY_ID: '',
+  CLOUDFLARE_SFU_APP_ID: '',
 });

@@ -73,7 +73,21 @@ A random 256-bit key per file. `pad(file)` is encrypted with AES-GCM, additional
 
 - Offers, answers and candidates are encrypted with the MLS exporter secret (label `privy:call`, context `call:<call id>`), which also serves as additional data.
 - The **call code** is four symbols from the exporter (label `privy:call-code`, context: call id and both DTLS fingerprints, sorted).
-- Media is DTLS-SRTP between the two browsers, possibly through a TURN relay. There are no group calls and no media server that decodes.
+- One-to-one media is DTLS-SRTP between the two browsers, possibly through a TURN relay.
+
+## Group calls
+
+Each participant holds one connection to a forwarding server (Cloudflare Realtime SFU), which the API drives. Audio is Opus and video VP8. DTLS-SRTP protects each hop; the frames inside are encrypted end to end.
+
+- **Sender key**: MLS exporter secret of the chat's group, label `privy:media`, context `<call id>|<user id>|<device id>|<join key>`, used for AES-256-GCM. The join key is 128 random bits chosen by the API each time someone joins, and keys change with every epoch of the group.
+- A receiver derives a key only for a device its own group state lists as a member.
+- **Frame**: clear header, ciphertext and tag, IV (12 bytes), epoch (4), header length (1), version `1`. The clear header is 1 byte of Opus, or 10 (key frame) or 3 bytes of VP8. Additional data is the header followed by epoch, length and version.
+- **IV**: 4 random bytes per join, then an 8-byte frame counter. A receiver accepts a counter once, within a window of 4096.
+- A frame that cannot be sealed is not sent; one that cannot be opened is not played.
+- Removing a member makes a new epoch, whose keys they cannot derive. The API also stops forwarding to and from them.
+- The **call code** is four symbols from the exporter (label `privy:call-code`, context `<call id>|group`). It matches for everyone holding the same group keys.
+
+Frames are authenticated as coming from someone in the group, not signed by a particular sender.
 
 ## Stories
 

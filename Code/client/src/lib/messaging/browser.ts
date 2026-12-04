@@ -59,19 +59,24 @@ async function run<T>(
 function records(userId: number): RecordStore {
   const range = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}￿`);
   const born = erasures.get(userId) ?? 0;
+  const erased = () => (erasures.get(userId) ?? 0) !== born;
   const write = async (work: (store: IDBObjectStore) => IDBRequest) => {
-    if ((erasures.get(userId) ?? 0) !== born) {
-      throw new Error("This device has been erased");
-    }
+    if (erased()) throw new Error("This device has been erased");
     await run(userId, "records", "readwrite", work);
   };
+  // even reading would create the database again once it has been deleted
   return {
-    get: (name) =>
-      run<Sealed | undefined>(userId, "records", "readonly", (s) => s.get(name)),
+    get: async (name) =>
+      erased()
+        ? undefined
+        : run<Sealed | undefined>(userId, "records", "readonly", (s) =>
+            s.get(name),
+          ),
     put: (name, record) => write((s) => s.put(record, name)),
     delete: (name) => write((s) => s.delete(name)),
     clear: () => write((s) => s.clear()),
     list: async (prefix) => {
+      if (erased()) return [];
       const [keys, values] = await Promise.all([
         run(userId, "records", "readonly", (s) => s.getAllKeys(range(prefix))),
         run<Sealed[]>(userId, "records", "readonly", (s) =>
@@ -95,7 +100,10 @@ export interface Local {
   device: Device;
 }
 
-async function load(userId: number, key: CryptoKey): Promise<Local | undefined> {
+async function load(
+  userId: number,
+  key: CryptoKey,
+): Promise<Local | undefined> {
   const vault = new Vault(records(userId), key);
   const device = await vault.get<Device>("self", "device");
   if (!device) return undefined;
@@ -112,7 +120,10 @@ export async function openLocal(userId: number) {
 
 /** Brings back a locked device, with its history, using the account key. */
 export async function unlockLocal(userId: number, account: Device["account"]) {
-  const wrapped = await meta<{ iv: Bytes; data: ArrayBuffer }>(userId, "wrapped");
+  const wrapped = await meta<{ iv: Bytes; data: ArrayBuffer }>(
+    userId,
+    "wrapped",
+  );
   if (!wrapped) return undefined;
   try {
     const raw = await crypto.subtle.decrypt(

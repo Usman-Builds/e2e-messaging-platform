@@ -10,13 +10,13 @@ import { AccessService } from '../access/access.service';
 import { MembershipService } from '../chats/membership.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { ABANDON_TIMEOUT_MS, ACTIVE, RING_TIMEOUT_MS } from './call-rules';
 
-export const RING_TIMEOUT_MS = 60_000;
-// clients report every 10s; the margin covers throttled tabs and short outages
-export const ABANDON_TIMEOUT_MS = 90_000;
-const ACTIVE: CallStatus[] = ['RINGING', 'ONGOING'];
+export { ABANDON_TIMEOUT_MS, RING_TIMEOUT_MS };
 
-/** Call records and signalling. Audio and video flow peer to peer. */
+type DirectCall = Call & { calleeId: number };
+
+/** Call records, and signalling for one-to-one calls, whose media is direct. */
 @Injectable()
 export class CallsService {
   private readonly bootedAt = Date.now();
@@ -44,8 +44,17 @@ export class CallsService {
       where: {
         status: { in: ACTIVE },
         OR: [
-          { callerId: { in: [userId, calleeId] } },
-          { calleeId: { in: [userId, calleeId] } },
+          { group: false, callerId: { in: [userId, calleeId] } },
+          { group: false, calleeId: { in: [userId, calleeId] } },
+          {
+            members: {
+              some: {
+                userId: { in: [userId, calleeId] },
+                joinedAt: { not: null },
+                leftAt: null,
+              },
+            },
+          },
         ],
       },
     });
@@ -64,30 +73,42 @@ export class CallsService {
 
   async history(userId: number) {
     const calls = await this.prisma.call.findMany({
-      where: { OR: [{ callerId: userId }, { calleeId: userId }] },
+      where: {
+        OR: [
+          { callerId: userId },
+          { calleeId: userId },
+          { members: { some: { userId } } },
+        ],
+      },
       orderBy: { startedAt: 'desc' },
       take: 100,
     });
+    // a group call has no single other side: the client names it by its chat
     const other = (c: Call) =>
-      c.callerId === userId ? c.calleeId : c.callerId;
-    const views = await this.access.userViews(userId, calls.map(other));
+      c.group ? undefined : c.callerId === userId ? c.calleeId! : c.callerId;
+    const views = await this.access.userViews(
+      userId,
+      calls.map(other).filter((id) => id !== undefined),
+    );
     return calls.map((c) => ({
       ...c,
       direction: c.callerId === userId ? 'outgoing' : 'incoming',
-      peer: views.get(other(c)),
+      peer: views.get(other(c)!),
     }));
   }
 
   private async find(userId: number, callId: number) {
-    const call = await this.prisma.call.findUnique({ where: { id: callId } });
+    const call = await this.prisma.call.findFirst({
+      where: { id: callId, group: false },
+    });
     if (!call || (call.callerId !== userId && call.calleeId !== userId)) {
       throw new NotFoundException('Call not found');
     }
-    return call;
+    return call as DirectCall;
   }
 
   private async transition(
-    call: Call,
+    call: DirectCall,
     from: CallStatus[],
     data: { status: CallStatus; answeredAt?: Date; endedAt?: Date },
   ) {
@@ -142,11 +163,12 @@ export class CallsService {
   async expireUnanswered() {
     const calls = await this.prisma.call.findMany({
       where: {
+        group: false,
         status: 'RINGING',
         startedAt: { lt: new Date(Date.now() - RING_TIMEOUT_MS) },
       },
     });
-    for (const call of calls) {
+    for (const call of calls as DirectCall[]) {
       await this.transition(call, ['RINGING'], {
         status: 'MISSED',
         endedAt: new Date(),
@@ -167,9 +189,9 @@ export class CallsService {
    */
   async expireAbandoned(now = Date.now()) {
     const calls = await this.prisma.call.findMany({
-      where: { status: 'ONGOING' },
+      where: { group: false, status: 'ONGOING' },
     });
-    for (const call of calls) {
+    for (const call of calls as DirectCall[]) {
       const keys = [call.callerId, call.calleeId].map(
         (id) => `${call.id}:${id}`,
       );

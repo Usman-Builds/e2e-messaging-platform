@@ -256,6 +256,49 @@ test("call set-up is readable only by members, and both see the same code", asyn
   assert.notEqual(await b.messenger.callCode(direct, 1, ["BB", "XX"]), mine);
 });
 
+test("group call keys are shared by members and lost to those removed", async () => {
+  const room = (await ann.request<{ id: number }>("post", "/groups", { memberIds: [bob.id, dan.id] })).id;
+  await a.messenger.establish(room);
+  await Promise.all([b, d].map((x) => x.messenger.sync()));
+  const sender = (x: Client, joinKey: string) => ({
+    userId: x.person.id,
+    deviceId: x.messenger.device.deviceId,
+    joinKey,
+  });
+  const senders = [sender(a, "j1"), sender(b, "j2"), sender(d, "j3")];
+  const stranger = { userId: eve.id, deviceId: "made-up-device-000000", joinKey: "j4" };
+  const hex = (keys: { id: string; key: Uint8Array }[]) =>
+    keys.map((k) => [k.id, Buffer.from(k.key).toString("hex")]);
+
+  const first = await a.messenger.mediaKeys(room, 7, [...senders, stranger]);
+  // nobody outside the group is given a key, whatever the server lists
+  assert.equal(first.keys.length, 3);
+  assert.equal(new Set(first.keys.map((k) => Buffer.from(k.key).toString("hex"))).size, 3);
+  for (const x of [b, d]) {
+    const theirs = await x.messenger.mediaKeys(room, 7, senders);
+    assert.deepEqual(hex(theirs.keys), hex(first.keys));
+    assert.equal(theirs.code, first.code);
+  }
+  const rejoined = await a.messenger.mediaKeys(room, 7, [sender(a, "again")]);
+  const other = await a.messenger.mediaKeys(room, 8, [senders[0]]);
+  assert.notDeepEqual(hex(rejoined.keys)[0][1], hex(first.keys)[0][1]);
+  assert.notDeepEqual(hex(other.keys)[0][1], hex(first.keys)[0][1]);
+
+  await ann.request("delete", `/groups/${room}/participants/${dan.id}`);
+  await a.messenger.reconcile(room);
+  await Promise.all([b, d].map((x) => x.messenger.sync()));
+  const after = await a.messenger.mediaKeys(room, 7, senders);
+  assert.ok(after.epoch > first.epoch);
+  assert.equal(after.keys.length, 2);
+  assert.notDeepEqual(hex(after.keys)[0][1], hex(first.keys)[0][1]);
+  assert.deepEqual(hex((await b.messenger.mediaKeys(room, 7, senders)).keys), hex(after.keys));
+  // what the leaver can still work out belongs to the past
+  const stale = await d.messenger.mediaKeys(room, 7, senders).catch(() => undefined);
+  for (const [id, key] of hex(after.keys)) {
+    assert.ok(!stale || !hex(stale.keys).some((k) => k[0] === id && k[1] === key));
+  }
+});
+
 test("scheduled messages leave when due", async () => {
   await a.messenger.send(direct, {
     type: "TEXT",

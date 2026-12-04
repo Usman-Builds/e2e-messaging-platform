@@ -1,6 +1,6 @@
 # Privy
 
-An end-to-end encrypted messaging platform: one-to-one and group chat, encrypted files and voice notes, one-to-one voice and video calls, status stories, contacts, notifications and two-factor authentication.
+An end-to-end encrypted messaging platform: one-to-one and group chat, encrypted files and voice notes, one-to-one and group voice and video calls, status stories, contacts, notifications and two-factor authentication.
 
 - `Code/server`: NestJS, Prisma, PostgreSQL, Socket.IO
 - `Code/client`: Next.js, React, TanStack Query, MLS (ts-mls), WebCrypto
@@ -37,5 +37,6 @@ Each stays off until configured in the server's `.env` (see `.env.example`):
 | Email for offline users | `SMTP_URL`, `MAIL_FROM` |
 | SMS for offline users | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |
 | Calls across strict NATs | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
+| Group calls (Cloudflare Realtime SFU) | `CLOUDFLARE_SFU_APP_ID`, `CLOUDFLARE_SFU_APP_SECRET` |
 
 Profile pictures upload to Cloudinary with an unsigned preset (`Code/client/src/utils/cloudinary.ts`) and are not encrypted. Group pictures travel inside the encryption.

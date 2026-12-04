@@ -26,7 +26,7 @@ import {
   type StoredKeyPackage,
   welcomeRefs,
 } from "../mls/conversation.ts";
-import { base64, copy, random, unbase64, utf8, type Bytes } from "../mls/encoding.ts";
+import { base64, random, unbase64, utf8, type Bytes } from "../mls/encoding.ts";
 import {
   type ChatInfo,
   type Delivery,
@@ -107,6 +107,16 @@ export interface SealedSignal {
   iv: string;
   data: string;
 }
+
+/** One participant's part in a group call. */
+export interface MediaSender {
+  userId: number;
+  deviceId: string;
+  /** random for each time they join, so a key is never used twice */
+  joinKey: string;
+}
+
+export const senderId = (s: MediaSender) => `${s.userId}:${s.deviceId}:${s.joinKey}`;
 
 const CALL_SYMBOLS = [
   ..."🐶🐱🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🐦🦆🦉🐺🐗🐴🦄🐝🦋🐌🐞🐢🐍🐙🦀🐠🐬🐳",
@@ -1207,20 +1217,55 @@ export class Messenger {
     return JSON.parse(new TextDecoder().decode(plain)) as T;
   }
 
+  private async symbols(state: ClientState, context: string) {
+    const bytes = await exportSecret(state, "privy:call-code", context, 4);
+    return [...bytes].map((b) => CALL_SYMBOLS[b % CALL_SYMBOLS.length]).join(" ");
+  }
+
   /**
    * Four symbols that match on both sides only if both hold the same group keys
    * and see the same media encryption certificates.
    */
   async callCode(chatId: number, callId: number, fingerprints: string[]) {
-    const bytes = copy(
-      await exportSecret(
-        await this.secret(chatId),
-        "privy:call-code",
-        `${callId}|${[...fingerprints].sort().join("|")}`,
-        4,
-      ),
+    return this.symbols(
+      await this.secret(chatId),
+      `${callId}|${[...fingerprints].sort().join("|")}`,
     );
-    return [...bytes].map((b) => CALL_SYMBOLS[b % CALL_SYMBOLS.length]).join(" ");
+  }
+
+  /**
+   * The keys under which each participant of a group call sends, for those the
+   * group's own state says are members. They change whenever the group does, so
+   * whoever is removed cannot follow the call further.
+   */
+  async mediaKeys(chatId: number, callId: number, senders: MediaSender[]) {
+    let state = await this.secret(chatId);
+    const isMember = (s: MediaSender) =>
+      members(state).some(
+        (m) => m.userId === s.userId && m.deviceId === s.deviceId,
+      );
+    // someone may have been added by a change we have not processed yet
+    if (!senders.every(isMember)) {
+      await this.lock(() => this.drain());
+      state = await this.secret(chatId);
+    }
+    const keys: { id: string; key: Bytes }[] = [];
+    for (const sender of senders.filter(isMember)) {
+      keys.push({
+        id: senderId(sender),
+        key: await exportSecret(
+          state,
+          "privy:media",
+          `${callId}|${sender.userId}|${sender.deviceId}|${sender.joinKey}`,
+        ),
+      });
+    }
+    return {
+      epoch: epoch(state),
+      keys,
+      /** matches for everyone holding the same keys */
+      code: await this.symbols(state, `${callId}|group`),
+    };
   }
 }
 

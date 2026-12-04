@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Privy", an end-to-end encrypted messaging platform: contacts, direct and group chat, encrypted media, one-to-one WebRTC calls, status stories, notifications and 2FA.
+"Privy", an end-to-end encrypted messaging platform: contacts, direct and group chat, encrypted media, one-to-one and group WebRTC calls, status stories, notifications and 2FA.
 
 Two independent npm packages with no root `package.json`: `Code/client` (Next.js 16 App Router, React 19, Tailwind 4, TanStack Query) and `Code/server` (NestJS 11, Prisma 6, PostgreSQL, Socket.IO). Run commands from inside the relevant package. `Documents/` holds the specs as `.docx`; `docs/PLAN.md` records departures from them and known limits.
 
@@ -66,7 +66,8 @@ The server never holds a plaintext message, file or private key, and keeps no me
 - `app.setup.ts` configures CORS, the `ValidationPipe` (`whitelist` + `forbidNonWhitelisted`: every body field needs a class-validator decorator) and the error filter (`{ statusCode, message, error }`). Tests share it with `main.ts`.
 - Auth is a JWT carrying a session id; logout and password change revoke sessions. `req.user` comes from `JwtStrategy`; user IDs are integers.
 - `realtime` has `RealtimeService` (emitting, usable by any module) and `RealtimeGateway` (inbound socket events).
-- `scheduler` is an in-process tick for scheduled and expiring messages, stories, missed calls and orphaned uploads.
+- `scheduler` is an in-process tick for scheduled and expiring messages, stories, missed and abandoned calls and orphaned uploads.
+- `calls` has two services: `CallsService` (one-to-one, peer to peer) and `GroupCallsService` (through the Cloudflare SFU, via `sfu.ts`). Group call routes are under `/calls/group`.
 - Friendship has no table of its own: it is a `FriendRequest` with status `ACCEPTED`, in either direction.
 - The schema field is spelled `readReciepts`, and the client depends on that name.
 - `generated/prisma` is leftover output; code imports from `@prisma/client`.
@@ -75,7 +76,7 @@ The server never holds a plaintext message, file or private key, and keeps no me
 
 - All source is under `src/`, and the `@/*` alias maps to the package root, so imports read `@/src/...`. Files reached by `node --test` use relative imports with extensions.
 - API calls go `endpoints/endpoints.ts` → `services/*.service.ts` → components. `endpoints/api.ts` attaches the token and sends a 401 back to `/login`.
-- `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until this device holds the account key; `useSession()` gives `me` and `messenger`) → `RealtimeProvider` (socket; drives `messenger.sync`/`reconcile`, turns events into query invalidations) → `CallProvider` (WebRTC; signalling is sealed with a key exported from the chat's MLS group).
+- `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until this device holds the account key; `useSession()` gives `me` and `messenger`) → `RealtimeProvider` (socket; drives `messenger.sync`/`reconcile`, turns events into query invalidations) → `CallProvider` (WebRTC; signalling is sealed with a key exported from the chat's MLS group; group calls are in `useGroupCalls` and `lib/calls`, where a worker encrypts every frame).
 - Server state, and reads from the local message store, are TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
 - The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
 - Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).

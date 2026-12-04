@@ -76,6 +76,7 @@ model User {
   pushSubscriptions PushSubscription[]
   callsStarted      Call[]              @relation("Caller")
   callsReceived     Call[]              @relation("Callee")
+  callPlaces        CallMember[]
 
   /**
    * =========================
@@ -321,16 +322,43 @@ model Call {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   callerId       Int
   caller         User         @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
-  calleeId       Int
-  callee         User         @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+  /// empty for group calls, whose people are in `members`
+  calleeId       Int?
+  callee         User?        @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
   type           CallType
+  group          Boolean      @default(false)
   status         CallStatus   @default(RINGING)
   startedAt      DateTime     @default(now())
   answeredAt     DateTime?
   endedAt        DateTime?
+  members        CallMember[]
 
+  @@index([conversationId, status])
   @@index([callerId])
   @@index([calleeId])
+}
+
+/// One person's place in a group call
+model CallMember {
+  callId     Int
+  call       Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt   DateTime?
+  leftAt     DateTime?
+  declined   Boolean   @default(false)
+  /// the device taking part, and a random value that gives each join new media keys
+  deviceId   String?
+  joinKey    String?
+  /// the media server session, the tracks sent into it and those pulled from it
+  sfuSession String?
+  published  Json      @default("[]")
+  pulled     Json      @default("[]")
+  /// the sent tracks are flowing, so others may ask for them
+  ready      Boolean   @default(false)
+
+  @@id([callId, userId])
+  @@index([userId])
 }
 
 /**

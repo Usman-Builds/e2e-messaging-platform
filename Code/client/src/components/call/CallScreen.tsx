@@ -10,11 +10,7 @@ import {
   FaVideo,
   FaVideoSlash,
 } from "react-icons/fa";
-import {
-  type DeviceKind,
-  saveDevice,
-  savedDevices,
-} from "@/src/lib/callMedia";
+import { type DeviceKind, saveDevice, savedDevices } from "@/src/lib/callMedia";
 import { duration } from "@/src/lib/format";
 import Avatar from "../ui/Avatar";
 import DeviceSettings from "./DeviceSettings";
@@ -22,7 +18,7 @@ import MicLevel from "./MicLevel";
 
 export type CallState = "incoming" | "outgoing" | "connecting" | "connected";
 
-function Media({
+export function Media({
   stream,
   muted,
   speaker,
@@ -46,7 +42,7 @@ function Media({
   );
 }
 
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(since);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 500);
@@ -55,7 +51,7 @@ function Elapsed({ since }: { since: number }) {
   return <span role="timer">{duration(now - since)}</span>;
 }
 
-function RoundButton({
+export function RoundButton({
   label,
   onClick,
   className,
@@ -79,11 +75,13 @@ function RoundButton({
   );
 }
 
-const toggle = (on: boolean) => (on ? "bg-white text-black" : "bg-white/15");
+export const toggle = (on: boolean) =>
+  on ? "bg-white text-black" : "bg-white/15";
 
 export default function CallScreen({
   name,
   state,
+  group,
   video,
   connectedAt,
   code,
@@ -99,6 +97,7 @@ export default function CallScreen({
 }: {
   name: string;
   state: CallState;
+  group?: boolean;
   video: boolean;
   connectedAt?: number;
   code?: string;
@@ -124,7 +123,7 @@ export default function CallScreen({
   };
 
   const labels = {
-    incoming: video ? "Incoming video call" : "Incoming voice call",
+    incoming: `Incoming ${group ? "group " : ""}${video ? "video" : "voice"} call`,
     outgoing: "Calling...",
     connecting: "Connecting...",
     connected: "Connected",
@@ -155,7 +154,7 @@ export default function CallScreen({
 
         {!showRemote && (
           <div className="flex flex-1 items-center">
-            <Avatar name={name} size="xl" />
+            <Avatar name={name} size="xl" group={group} />
           </div>
         )}
         {/* in a voice call the element is hidden but still plays the sound */}

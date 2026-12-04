@@ -1,7 +1,15 @@
 import apiClient from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
 import type { SealedStory } from "../lib/messaging/stories";
-import type { AppNotification, Call, CallRecord, Story } from "../types/api";
+import type {
+  AppNotification,
+  Call,
+  CallRecord,
+  GroupCall,
+  GroupCallSettings,
+  Story,
+  TrackKind,
+} from "../types/api";
 
 export const NotificationsService = {
   list: async (): Promise<{ items: AppNotification[]; unread: number }> =>
@@ -39,4 +47,45 @@ export const CallsService = {
       .data,
   act: async (id: number, action: "answer" | "reject" | "end") =>
     apiClient.post(ENDPOINTS.CALLS.ACTION(id, action)),
+};
+
+const group = (id: number, action: string) =>
+  ENDPOINTS.CALLS.GROUP_ACTION(id, action);
+
+export const GroupCallsService = {
+  settings: async (): Promise<GroupCallSettings> =>
+    (await apiClient.get(ENDPOINTS.CALLS.GROUP_SETTINGS)).data,
+  active: async (): Promise<GroupCall[]> =>
+    (await apiClient.get(ENDPOINTS.CALLS.GROUP)).data,
+  start: async (
+    conversationId: number,
+    type: "VOICE" | "VIDEO",
+  ): Promise<GroupCall> =>
+    (await apiClient.post(ENDPOINTS.CALLS.GROUP, { conversationId, type }))
+      .data,
+  join: async (id: number): Promise<GroupCall> =>
+    (await apiClient.post(group(id, "join"))).data,
+  publish: async (
+    id: number,
+    sdp: string,
+    tracks: { mid: string; kind: TrackKind }[],
+  ): Promise<{ sdp: string }> =>
+    (await apiClient.post(group(id, "publish"), { sdp, tracks })).data,
+  ready: async (id: number) => apiClient.post(group(id, "ready")),
+  subscribe: async (
+    id: number,
+  ): Promise<{
+    sdp?: string;
+    tracks: {
+      mid: string;
+      kind: TrackKind;
+      userId: number;
+      deviceId: string;
+      joinKey: string;
+    }[];
+  }> => (await apiClient.post(group(id, "subscribe"))).data,
+  answer: async (id: number, sdp: string) =>
+    apiClient.put(group(id, "answer"), { sdp }),
+  leave: async (id: number) => apiClient.post(group(id, "leave")),
+  decline: async (id: number) => apiClient.post(group(id, "decline")),
 };

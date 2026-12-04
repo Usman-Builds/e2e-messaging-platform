@@ -53,6 +53,6 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - `ts-mls` has had no formal security audit.
 - Every device downloads the whole key transparency log.
 - Group names and pictures reach a newly added device only once the member who added it is next online; until then it shows "Group".
-- Calls are one-to-one.
+- Group calls need Cloudflare Realtime and a browser that exposes encoded frames. They have been tested against a stand-in for the media server, not yet against Cloudflare. They send plain Opus, without the redundant audio of one-to-one calls, and one video quality for everyone.
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
 - The requirements in `Documents/` are not met yet; see `E2EE.md`.

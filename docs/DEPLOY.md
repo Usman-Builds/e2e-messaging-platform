@@ -1,6 +1,6 @@
 # Deploying
 
-Render runs the two apps (`render.yaml`), Neon holds the database, Cloudinary holds encrypted files and Cloudflare provides TURN. These steps have not been run against live accounts; free-tier terms change, so check them.
+Render runs the two apps (`render.yaml`), Neon holds the database, Cloudinary holds encrypted files and Cloudflare provides TURN and the media server for group calls. These steps have not been run against live accounts; free-tier terms change, so check them.
 
 Read the status in [E2EE.md](E2EE.md) before launching to real users.
 
@@ -17,11 +17,15 @@ Create a project. Copy two connection strings:
 - Create an **unsigned** upload preset, restricted to images with a size limit, for profile pictures. These pictures are **not** encrypted (group pictures are, and do not go there).
 - The free plan refuses raw files above 10 MB, so attachments are limited to 10 MB there. On a larger plan raise `MAX_UPLOAD_MB` and `NEXT_PUBLIC_MAX_FILE_MB` together (the app supports up to 25).
 
-## 3. STUN and TURN
+## 3. Calls: TURN and group calls
+
+Cloudflare Realtime needs a payment method before either can be set up. At the time of writing 1,000 GB a month was free, shared between the two, then $0.05 per GB. There is no hard spending limit for it: set a budget alert (Manage Account, Billing, Billable Usage).
 
 Cloudflare Realtime TURN: create a TURN key and set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` on the API. Callers receive credentials valid for 12 hours; the token stays on the server. At the time of writing the free allowance was 1,000 GB.
 
 Any other provider works through `STUN_URL`, `TURN_URL` (comma separated), `TURN_USERNAME` and `TURN_CREDENTIAL`.
+
+Group calls: create a Realtime **SFU app** and set `CLOUDFLARE_SFU_APP_ID` and `CLOUDFLARE_SFU_APP_SECRET` on the API. Group chats show no call buttons while these are empty. `GROUP_CALL_MAX_PARTICIPANTS` (default 8) and `GROUP_CALL_MAX_MINUTES` (default 120) bound usage; they do not cap the bill.
 
 ## 4. Render
 
@@ -42,5 +46,5 @@ The API checks its settings at start and refuses a `JWT_SECRET` under 32 charact
 - The migration to MLS removes messages, old keys and stories from an existing database.
 - Encrypted files are deleted from the server after 30 days.
 
-- Free Render services sleep after 15 minutes without traffic and take about a minute to wake. While asleep, scheduled and disappearing messages, story expiry and missed-call timeouts wait.
+- Free Render services sleep after 15 minutes without traffic and take about a minute to wake. While asleep, scheduled and disappearing messages, story expiry and call timeouts wait.
 - Run **one** API instance: the scheduler, rate limits, presence and call heartbeats are held in memory.
