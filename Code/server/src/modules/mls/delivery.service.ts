@@ -402,5 +402,8 @@ export class DeliveryService {
     await this.prisma.delivery.deleteMany({
       where: { createdAt: { lt: new Date(now - RETENTION_MS) } },
     });
+    await this.prisma.deviceLink.deleteMany({
+      where: { expiresAt: { lte: new Date(now) } },
+    });
   }
 }

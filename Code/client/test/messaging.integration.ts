@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import type { DeliveryApi } from "../src/lib/messaging/api.ts";
 import { Messenger, WaitingError } from "../src/lib/messaging/engine.ts";
+import { writeHistory } from "../src/lib/messaging/history.ts";
+import { approveLink, formatCode, parseCode, requestLink, type Transfer } from "../src/lib/messaging/link.ts";
 import { serverApi, type Request, type ServerApi } from "../src/lib/messaging/http.ts";
 import { createIdentity, recoverIdentity, type Device } from "../src/lib/messaging/setup.ts";
 import { importVaultKey, memoryStore, newVaultKey, Vault } from "../src/lib/messaging/vault.ts";
@@ -304,3 +306,88 @@ test("delivered ciphertext does not stay on the server", async () => {
   const { deliveries } = await a.api.delivery.sync();
   assert.deepEqual(deliveries.filter((m) => m.chatId === direct), []);
 });
+
+/** Stands in for encrypted uploads. */
+function mailbox(): Transfer {
+  const files: Uint8Array<ArrayBuffer>[] = [];
+  return {
+    store: async (data) => {
+      const mediaId = String(files.push(data) - 1);
+      return { mediaId, key: "", iv: "", name: "history", mime: "", size: data.length };
+    },
+    fetch: async (file) => files[Number(file.mediaId)],
+  };
+}
+
+test("linking codes survive being typed back", () => {
+  const secret = crypto.getRandomValues(new Uint8Array(16));
+  const code = formatCode(secret);
+  assert.deepEqual(parseCode(code), secret);
+  assert.deepEqual(parseCode(`privylink:${code.toLowerCase().replaceAll("-", " ")}`), secret);
+  assert.throws(() => parseCode(code.slice(1)));
+});
+
+test("a trusted device links a new one and hands over history", async () => {
+  const session = await http()<{ accessToken: string }>("post", "/auth/login", {
+    email: ann.email,
+    password: "password123",
+  });
+  const api = serverApi(http(session.accessToken));
+  const published = (await api.identity()).identityKey!;
+  const pending = await requestLink(api, ann.id);
+  assert.equal(await pending.poll(published), undefined);
+  // an unregistered session cannot approve anything
+  await assert.rejects(api.links.pending());
+
+  const files = mailbox();
+  const history = async () =>
+    Promise.all(
+      (await a.messenger.exportHistory(2000)).map((part) =>
+        files.store(new TextEncoder().encode(part)),
+      ),
+    );
+  const account = a.messenger.device.account;
+  await assert.rejects(
+    approveLink(a.api, ann.id, account, formatCode(new Uint8Array(16)), history),
+  );
+  // the server cannot slip in a key of its own
+  const swapped: ServerApi = {
+    ...a.api,
+    links: {
+      ...a.api.links,
+      pending: async () =>
+        (await a.api.links.pending()).map((r) => ({ ...r, publicKey: btoa("server key") })),
+    },
+  };
+  await assert.rejects(approveLink(swapped, ann.id, account, pending.code, history));
+
+  await approveLink(a.api, ann.id, account, pending.code, history);
+  const grant = (await pending.poll(published))!;
+  assert.deepEqual(grant.account.secretKey, account.secretKey);
+  assert.ok(grant.history.length > 1, "history was split into parts");
+  // the answer is handed over only once
+  await assert.rejects(pending.poll(published));
+
+  const linked = await client(
+    ann,
+    async () => createDevice(grant.account, ann.id),
+    undefined,
+    http(session.accessToken),
+  );
+  for (const file of grant.history) {
+    await writeHistory(linked.vault, new TextDecoder().decode(await files.fetch(file)));
+  }
+  assert.deepEqual(await texts(linked, direct), await texts(a, direct));
+  await a.messenger.reconcile(direct);
+  await say(a, direct, "after linking");
+  await linked.messenger.sync();
+  assert.equal((await texts(linked, direct)).at(-1), "after linking");
+
+  // removing it rotates it out
+  await a.api.removeDevice(linked.messenger.device.deviceId);
+  await a.messenger.reconcile(direct);
+  const roster = (await a.messenger.roster(direct))!;
+  assert.ok(!roster.devices.some((d) => d.deviceId === linked.messenger.device.deviceId));
+  await assert.rejects(linked.messenger.sync());
+});
+

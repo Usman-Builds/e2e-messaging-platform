@@ -656,6 +656,58 @@ describe('Privy API', () => {
       await send(mia, 6, 'alone').expect(201);
     });
 
+    it('relays a linking request only within one account', async () => {
+      const login = await api()
+        .post('/auth/login', { email: mia.email, password: 'password123' })
+        .expect(200);
+      const fresh = { ...mia, token: login.body.accessToken as string };
+      const made = await api(fresh)
+        .post('/mls/links', { publicKey: b64('new'), proof: b64('proof') })
+        .expect(201);
+      const id = made.body.id as string;
+      // an unregistered session can ask, but cannot approve
+      await api(fresh).get('/mls/links').expect(403);
+      expect((await api(ned).get('/mls/links').expect(200)).body).toEqual([]);
+      await api(ned)
+        .post(`/mls/links/${id}/bundle`, { bundle: 'x' })
+        .expect(404);
+      expect((await api(mia).get('/mls/links').expect(200)).body).toEqual([
+        { id, publicKey: b64('new'), proof: b64('proof') },
+      ]);
+      expect((await api(fresh).get(`/mls/links/${id}`)).body).toEqual({
+        bundle: null,
+      });
+      await api(mia)
+        .post(`/mls/links/${id}/bundle`, { bundle: 'sealed' })
+        .expect(200);
+      // only whoever asked can collect it, and only once
+      await api(mia).get(`/mls/links/${id}`).expect(404);
+      expect((await api(fresh).get(`/mls/links/${id}`)).body).toEqual({
+        bundle: 'sealed',
+      });
+      await api(fresh).get(`/mls/links/${id}`).expect(404);
+    });
+
+    it('tells the account when another device is added', async () => {
+      await enrol(oz, 'oz2', 'oz');
+      const login = await api()
+        .post('/auth/login', { email: oz.email, password: 'password123' })
+        .expect(200);
+      await api({ ...oz, token: login.body.accessToken })
+        .post('/mls/devices', {
+          id: device('oz-tablet'),
+          name: 'tablet',
+          signatureKey: b64('oz-tablet'),
+        })
+        .expect(201);
+      const { body } = await api(oz).get('/notifications').expect(200);
+      expect(body.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'DEVICE', data: { name: 'tablet' } }),
+        ]),
+      );
+    });
+
     it('revokes every device when the account key is replaced', async () => {
       const res = await api(mia)
         .put('/mls/identity', account('mia-2'))

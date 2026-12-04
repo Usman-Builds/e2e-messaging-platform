@@ -13,6 +13,8 @@ import {
 } from "react";
 import { io, type Socket } from "socket.io-client";
 import { API_URL, getToken } from "@/src/endpoints/api";
+import { wipeLocal } from "@/src/lib/messaging/browser";
+import { AuthService } from "@/src/services/auth.service";
 import { ChatsService } from "@/src/services/chats.service";
 import { useSession } from "./E2EProvider";
 
@@ -101,8 +103,15 @@ export default function RealtimeProvider({
       refresh(["chats"], ["contacts"], ["friend-requests"]),
     );
     connection.on("notification:new", () =>
-      refresh(["notifications"], ["friend-requests"]),
+      refresh(["notifications"], ["friend-requests"], ["devices"]),
     );
+    // removed from another device: nothing is kept here
+    connection.on("device:revoked", ({ deviceId }: { deviceId: string }) => {
+      if (deviceId !== messenger.device.deviceId) return;
+      void wipeLocal(me.id)
+        .catch(() => undefined)
+        .then(AuthService.logout);
+    });
     connection.on("status:new", () => refresh(["status"]));
     connection.on("call:update", () => refresh(["calls"]));
     connection.on("call:incoming", () => refresh(["calls"]));

@@ -61,6 +61,7 @@ model User {
   updatedAt DateTime @updatedAt
 
   devices           Device[]
+  deviceLinks       DeviceLink[]
   sessions          Session[]
   blocking          Block[]             @relation("Blocker")
   blockedBy         Block[]             @relation("Blocked")
@@ -406,4 +407,20 @@ model Delivery {
 
   @@index([conversationId, id])
   @@index([recipientId])
+}
+
+/// A new device waiting for one the user already trusts to approve it.
+model DeviceLink {
+  id        String   @id @default(uuid())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String
+  publicKey String
+  proof     String
+  bundle    String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
 }
