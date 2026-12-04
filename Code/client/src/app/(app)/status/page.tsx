@@ -2,7 +2,13 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useState } from "react";
-import { FaCircleNotch, FaPlus, FaTimes, FaTrash } from "react-icons/fa";
+import {
+  FaCircleNotch,
+  FaImage,
+  FaPlus,
+  FaTimes,
+  FaTrash,
+} from "react-icons/fa";
 import toast from "react-hot-toast";
 import Attachment from "@/src/components/chat/ui/Attachment";
 import { useSession } from "@/src/components/providers/E2EProvider";
@@ -145,12 +151,31 @@ function Composer({ onClose }: { onClose: () => void }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <input
-          type="file"
-          accept="image/*,video/*"
-          className="text-sm"
-          onChange={(e) => setFile(e.target.files?.[0])}
-        />
+        {file ? (
+          <div className="flex items-center gap-3 rounded-lg bg-bg px-3 py-2 text-sm">
+            <FaImage className="shrink-0 text-accent" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{file.name}</span>
+            <button
+              type="button"
+              className="icon-btn !h-7 !w-7"
+              title="Remove attachment"
+              aria-label="Remove attachment"
+              onClick={() => setFile(undefined)}
+            >
+              <FaTimes />
+            </button>
+          </div>
+        ) : (
+          <label className="btn-ghost flex cursor-pointer items-center justify-center gap-2 focus-within:ring-2 focus-within:ring-accent">
+            <FaImage aria-hidden /> Add a photo or video
+            <input
+              type="file"
+              accept="image/*,video/*"
+              className="sr-only"
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+          </label>
+        )}
         <button
           className="btn self-end"
           disabled={busy || !contacts.data || (!text.trim() && !file)}
@@ -165,7 +190,10 @@ function Composer({ onClose }: { onClose: () => void }) {
 export default function StatusPage() {
   const { me } = useSession();
   const client = useQueryClient();
-  const stories = useQuery({ queryKey: ["status"], queryFn: StatusService.list });
+  const stories = useQuery({
+    queryKey: ["status"],
+    queryFn: StatusService.list,
+  });
   const [composing, setComposing] = useState(false);
   const [viewing, setViewing] = useState<Story>();
   const all = stories.data ?? [];
@@ -182,11 +210,7 @@ export default function StatusPage() {
   };
 
   const row = (story: Story, label: string) => (
-    <button
-      key={story.id}
-      onClick={() => open(story)}
-      className="row !px-5"
-    >
+    <button key={story.id} onClick={() => open(story)} className="row !px-5">
       <span
         className={`rounded-full border-2 p-0.5 ${story.viewed || story.userId === me.id ? "border-muted/50" : "border-accent"}`}
       >

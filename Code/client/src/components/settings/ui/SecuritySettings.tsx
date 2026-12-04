@@ -9,6 +9,7 @@ import { wipeLocal } from "@/src/lib/messaging/browser";
 import { AuthService } from "@/src/services/auth.service";
 import { UserService } from "@/src/services/user.service";
 import { useSession } from "../../providers/E2EProvider";
+import { ask } from "../../ui/Confirm";
 
 function Password() {
   const { me } = useSession();
@@ -158,15 +159,25 @@ function Danger() {
   const { me } = useSession();
 
   const erase = async () => {
-    if (!confirm("Log out and erase this device's messages and keys?")) return;
+    const sure = await ask({
+      title: "Log out and erase this device?",
+      message: "Its messages and keys are removed.",
+      action: "Erase",
+      danger: true,
+    });
+    if (!sure) return;
     await wipeLocal(me.id);
     await AuthService.logout();
   };
 
   const remove = async () => {
-    if (!confirm("Delete your account permanently? This cannot be undone.")) {
-      return;
-    }
+    const sure = await ask({
+      title: "Delete your account?",
+      message: "It is deleted permanently. This cannot be undone.",
+      action: "Delete account",
+      danger: true,
+    });
+    if (!sure) return;
     try {
       await UserService.remove();
       await wipeLocal(me.id);

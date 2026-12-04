@@ -529,6 +529,30 @@ test("group names and pictures reach members, newcomers too, and not the server"
   assert.equal((await k.messenger.details(id))?.description, "Sundays");
 });
 
+test("changes to group details made close together all survive", async () => {
+  const [lou, max] = await Promise.all(["lou", "max"].map(account));
+  await befriend(lou, max);
+  const [l, m] = await Promise.all([fresh(lou), fresh(max)]);
+  const { id } = await lou.request<{ id: number }>("post", "/groups", {
+    memberIds: [max.id],
+  });
+  await l.messenger.establish(id);
+  await l.messenger.setDetails(id, { name: "First" });
+
+  // the second begins while the first is still on its way out
+  const renaming = l.messenger.setDetails(id, { name: "Second" });
+  const describing = l.messenger.setDetails(id, { description: "Both kept" });
+  await Promise.all([renaming, describing]);
+
+  const mine = await l.messenger.details(id);
+  assert.equal(mine?.name, "Second");
+  assert.equal(mine?.description, "Both kept");
+  await m.messenger.sync();
+  const theirs = await m.messenger.details(id);
+  assert.equal(theirs?.name, "Second");
+  assert.equal(theirs?.description, "Both kept");
+});
+
 test("group details from others are cleaned and ranked", () => {
   assert.equal(cleanDetails({ name: "x", avatar: "https://evil.example/p.png" }).avatar, undefined);
   assert.equal(cleanDetails({ name: "n".repeat(200) }).name.length, 80);

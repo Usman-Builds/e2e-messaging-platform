@@ -40,13 +40,100 @@ export const videoConstraints = (
   ...(deviceId && { deviceId }),
 });
 
+/** Tells the encoder what it is given, so that it spends its bits well. */
+export function describeContent(track: MediaStreamTrack) {
+  track.contentHint = track.kind === "audio" ? "speech" : "motion";
+  return track;
+}
+
+export interface VideoProfile {
+  width: number;
+  height: number;
+  frameRate: number;
+  bitrate: number;
+}
+
+/** a one-to-one picture is sent at up to this many bits a second */
+export const DIRECT_VIDEO_BITRATE = 2_500_000;
+
+/**
+ * What each person sends in a group call: the more pictures everyone has to
+ * receive at once, the smaller each one is.
+ */
+export function groupVideoProfile(others: number): VideoProfile {
+  if (others <= 1) {
+    return { width: 1280, height: 720, frameRate: 30, bitrate: 1_700_000 };
+  }
+  if (others <= 3) {
+    return { width: 960, height: 540, frameRate: 30, bitrate: 900_000 };
+  }
+  return { width: 640, height: 360, frameRate: 24, bitrate: 450_000 };
+}
+
+/**
+ * Puts voice ahead of pictures when the network is short, and lets video use
+ * the bitrate it needs. A browser that refuses keeps its own settings.
+ */
+export async function tuneSender(sender: RTCRtpSender, videoBitrate: number) {
+  const video = sender.track?.kind === "video";
+  const parameters = sender.getParameters();
+  const [encoding] = parameters.encodings ?? [];
+  if (!encoding) return;
+  if (video) {
+    encoding.maxBitrate = videoBitrate;
+    parameters.degradationPreference = "balanced";
+  } else {
+    encoding.priority = "high";
+    encoding.networkPriority = "high";
+  }
+  try {
+    await sender.setParameters(parameters);
+  } catch (err) {
+    console.warn("Could not tune the call", err);
+  }
+}
+
+/** VP9 looks better than VP8 at the same bitrate; the others stay as fallbacks. */
+export function rankVideoCodec(codec: {
+  mimeType: string;
+  sdpFmtpLine?: string;
+}) {
+  const mime = codec.mimeType.toLowerCase();
+  if (mime === "video/vp9") {
+    // only profile 0 is decoded everywhere
+    return /profile-id=[1-9]/.test(codec.sdpFmtpLine ?? "") ? 3 : 0;
+  }
+  if (mime === "video/h264") return 1;
+  if (mime === "video/vp8") return 2;
+  return 4;
+}
+
+export function preferBetterVideo(connection: RTCPeerConnection) {
+  const codecs = RTCRtpReceiver.getCapabilities?.("video")?.codecs;
+  if (!codecs) return;
+  const ordered = [...codecs].sort(
+    (a, b) => rankVideoCodec(a) - rankVideoCodec(b),
+  );
+  for (const transceiver of connection.getTransceivers()) {
+    if (transceiver.sender.track?.kind !== "video") continue;
+    try {
+      transceiver.setCodecPreferences?.(ordered);
+    } catch {
+      // an unsupported list leaves the browser's own order in place
+    }
+  }
+}
+
 export async function capture(video: boolean) {
   const { audioinput, videoinput } = savedDevices();
-  const open = (mic?: string, camera?: string) =>
-    navigator.mediaDevices.getUserMedia({
+  const open = async (mic?: string, camera?: string) => {
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: audioConstraints(mic && { exact: mic }),
       video: video && videoConstraints(camera && { exact: camera }),
     });
+    stream.getTracks().forEach(describeContent);
+    return stream;
+  };
   try {
     // browsers treat a merely preferred device as optional, so insist on it
     return await open(audioinput, videoinput);

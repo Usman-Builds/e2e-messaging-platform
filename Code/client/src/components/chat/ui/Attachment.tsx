@@ -8,6 +8,7 @@ import { errorMessage } from "@/src/endpoints/api";
 import { downloadDecrypted, saveBlob } from "@/src/lib/media";
 import type { Attachment as File, MessageType } from "@/src/types/api";
 import { useSession } from "../../providers/E2EProvider";
+import AudioPlayer from "./AudioPlayer";
 
 function useBlobUrl(file: File, variant: "file" | "preview", enabled: boolean) {
   const { me } = useSession();
@@ -58,6 +59,9 @@ export default function Attachment({
 
   if (failed) return <p className="text-sm text-muted">File unavailable</p>;
 
+  // a recording made here needs no file name or download under it
+  const voiceNote = type === "AUDIO" && file.name.startsWith("voice-note.");
+
   return (
     <div className="flex flex-col gap-1">
       {isImage &&
@@ -67,9 +71,12 @@ export default function Attachment({
         ) : (
           <p className="text-sm text-muted">Decrypting image...</p>
         ))}
-      {type === "AUDIO" && url && (
-        <audio controls src={url} className="h-10 w-64 max-w-full" />
-      )}
+      {type === "AUDIO" &&
+        (url ? (
+          <AudioPlayer src={url} />
+        ) : (
+          <p className="text-sm text-muted">Decrypting audio...</p>
+        ))}
       {type === "VIDEO" &&
         (url ? (
           <video controls autoPlay src={url} className="max-h-72 rounded-lg" />
@@ -78,15 +85,17 @@ export default function Attachment({
             {play ? "Decrypting..." : "▶ Play video"}
           </button>
         ))}
-      <button
-        className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-60 rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1"}`}
-        onClick={download}
-      >
-        {type === "FILE" && <FaFile size={22} />}
-        <span className="max-w-48 flex-1 truncate">{file.name}</span>
-        <span>{Math.max(1, Math.round(file.size / 1024))} KB</span>
-        <FaDownload />
-      </button>
+      {!voiceNote && (
+        <button
+          className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-60 rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1"}`}
+          onClick={download}
+        >
+          {type === "FILE" && <FaFile size={22} />}
+          <span className="max-w-48 flex-1 truncate">{file.name}</span>
+          <span>{Math.max(1, Math.round(file.size / 1024))} KB</span>
+          <FaDownload />
+        </button>
+      )}
     </div>
   );
 }

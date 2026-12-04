@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import {
   capture,
+  describeContent,
   saveDevice,
   audioConstraints,
   videoConstraints,
@@ -324,6 +325,7 @@ export function useGroupCalls(otherCall: () => boolean) {
         [type]: constraints({ exact: deviceId }),
       });
       const [track] = fresh.getTracks();
+      describeContent(track);
       const old = held.local.getTracks().find((t) => t.kind === type);
       const sender = held.sender(type);
       // the call may have ended while the device was opening
@@ -336,6 +338,7 @@ export function useGroupCalls(otherCall: () => boolean) {
         ...held.local.getTracks().filter((t) => t !== old),
         track,
       ]);
+      void held.shape(true);
       setCurrent((c) => c && { ...c, local: held.local });
       saveDevice(kind, deviceId);
     } catch (err) {

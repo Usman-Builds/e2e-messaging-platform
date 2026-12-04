@@ -48,6 +48,7 @@ export default function ForwardModal({
           <label key={chat.id} className="row cursor-pointer rounded-lg">
             <input
               type="checkbox"
+              className="check"
               checked={selected.includes(chat.id)}
               onChange={(e) =>
                 setSelected(

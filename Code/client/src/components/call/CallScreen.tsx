@@ -16,7 +16,12 @@ import Avatar from "../ui/Avatar";
 import DeviceSettings from "./DeviceSettings";
 import MicLevel from "./MicLevel";
 
-export type CallState = "incoming" | "outgoing" | "connecting" | "connected";
+export type CallState =
+  | "incoming"
+  | "outgoing"
+  | "connecting"
+  | "connected"
+  | "reconnecting";
 
 export function Media({
   stream,
@@ -127,11 +132,14 @@ export default function CallScreen({
     outgoing: "Calling...",
     connecting: "Connecting...",
     connected: "Connected",
+    reconnecting: "Reconnecting...",
   };
 
   return (
     <div className="dark fixed inset-0 z-[60] flex items-center justify-center bg-black/80 sm:p-6">
-      <div className="relative flex h-full w-full max-w-3xl flex-col items-center overflow-hidden bg-[#0b141a] text-[#e9edef] sm:h-[600px] sm:rounded-2xl">
+      <div
+        className={`relative flex h-full w-full flex-col items-center overflow-hidden bg-[#0b141a] text-[#e9edef] sm:h-[680px] sm:max-h-full sm:rounded-2xl ${video ? "max-w-5xl" : "max-w-3xl"}`}
+      >
         <div className="z-10 flex flex-col items-center gap-1 pt-8 text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
           <h2 className="text-2xl">{name}</h2>
           <p className="text-sm text-white/70">
@@ -163,13 +171,15 @@ export default function CallScreen({
             stream={remote}
             speaker={speaker}
             className={
-              video ? "absolute inset-0 h-full w-full object-cover" : "hidden"
+              // the whole picture, whatever shape the other camera is
+              video ? "absolute inset-0 h-full w-full object-contain" : "hidden"
             }
           />
         )}
         {video && local && (
-          <div className="absolute bottom-28 right-4 w-36 overflow-hidden rounded-xl bg-black shadow-lg">
-            <Media muted stream={local} className="w-full" />
+          <div className="absolute bottom-28 right-4 w-36 sm:w-52 overflow-hidden rounded-xl bg-black shadow-lg">
+            {/* mirrored, as people expect to see themselves */}
+            <Media muted stream={local} className="w-full -scale-x-100" />
             {cameraOff && (
               <p className="absolute inset-0 flex items-center justify-center bg-black text-xs">
                 Camera off

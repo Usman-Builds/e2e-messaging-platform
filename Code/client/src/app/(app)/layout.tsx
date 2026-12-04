@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { ReactNode, useEffect } from "react";
 import AuthGuard from "@/src/components/guards/AuthGuard";
 import AppNav from "@/src/components/layout/AppNav";
+import { ConfirmHost } from "@/src/components/ui/Confirm";
 import CallProvider from "@/src/components/providers/CallProvider";
 import E2EProvider from "@/src/components/providers/E2EProvider";
 import RealtimeProvider from "@/src/components/providers/RealtimeProvider";
@@ -33,6 +34,7 @@ function Shell({ children }: { children: ReactNode }) {
             <AppNav hidden={inChat} />
             <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
           </div>
+          <ConfirmHost />
         </CallProvider>
       </RealtimeProvider>
     </E2EProvider>

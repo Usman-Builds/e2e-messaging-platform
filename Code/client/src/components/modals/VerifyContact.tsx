@@ -85,20 +85,23 @@ export default function VerifyContact({ peer }: { peer: UserView }) {
       <p className="font-mono text-sm" data-testid="safety-number">
         {number}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <button
-          className="btn-ghost"
+          className="btn-ghost !px-2"
           onClick={() => setShowing(showing === "code" ? undefined : "code")}
         >
           {showing === "code" ? "Hide my code" : "Show my code"}
         </button>
         <button
-          className="btn-ghost"
+          className="btn-ghost !px-2"
           onClick={() => setShowing(showing === "scan" ? undefined : "scan")}
         >
           {showing === "scan" ? "Stop scanning" : "Scan their code"}
         </button>
-        <button className="btn-ghost" onClick={() => mark(!verified)}>
+        <button
+          className={`col-span-2 ${verified ? "btn-ghost" : "btn"}`}
+          onClick={() => mark(!verified)}
+        >
           {verified ? "Remove verification" : "Mark as verified"}
         </button>
       </div>

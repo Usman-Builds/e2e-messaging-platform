@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import AddFriendModal from "@/src/components/modals/AddFriendModal";
 import FriendRequestsModal from "@/src/components/modals/FriendRequestsModal";
 import Avatar from "@/src/components/ui/Avatar";
+import { ask } from "@/src/components/ui/Confirm";
 import EmptyState from "@/src/components/ui/EmptyState";
 import Menu, { MenuItem } from "@/src/components/ui/Menu";
 import Panes from "@/src/components/ui/Panes";
@@ -117,7 +118,9 @@ export default function ContactsPage() {
                   {presence(c)}
                 </span>
               </span>
-              {c.pinned && <FaThumbtack className="text-muted" title="Pinned" />}
+              {c.pinned && (
+                <FaThumbtack className="text-muted" title="Pinned" />
+              )}
               {c.favorite && (
                 <FaStar className="text-[#ffb938]" title="Favorite" />
               )}
@@ -144,18 +147,29 @@ export default function ContactsPage() {
               <MenuItem
                 label="Remove"
                 danger
-                onClick={() =>
-                  confirm(`Remove ${c.name}?`) &&
-                  act(() => ContactsService.remove(c.id))
-                }
+                onClick={async () => {
+                  const sure = await ask({
+                    title: `Remove ${c.name}?`,
+                    message: "They are removed from your contacts.",
+                    action: "Remove",
+                    danger: true,
+                  });
+                  if (sure) await act(() => ContactsService.remove(c.id));
+                }}
               />
               <MenuItem
                 label="Block"
                 danger
-                onClick={() =>
-                  confirm(`Block ${c.name}?`) &&
-                  act(() => ContactsService.block(c.id))
-                }
+                onClick={async () => {
+                  const sure = await ask({
+                    title: `Block ${c.name}?`,
+                    message:
+                      "You will not be able to message or call each other.",
+                    action: "Block",
+                    danger: true,
+                  });
+                  if (sure) await act(() => ContactsService.block(c.id));
+                }}
               />
             </Menu>
           </div>
