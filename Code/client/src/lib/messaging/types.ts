@@ -82,6 +82,8 @@ export type Payload = { seq: number } & (
       forwarded?: boolean;
       /** seconds until it disappears */
       ttl?: number;
+      /** the key log as the sender sees it */
+      head?: { size: number; root: string };
     }
   | { t: "reaction"; id: string; emoji: string; add: boolean }
   | { t: "delete"; id: string }

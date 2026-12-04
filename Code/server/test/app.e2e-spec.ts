@@ -1,5 +1,6 @@
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
+import { leafHash, treeRoot } from '../src/modules/mls/key-log.service';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -106,6 +107,7 @@ describe('Privy API', () => {
     prisma = app.get(PrismaService);
     await prisma.conversation.deleteMany();
     await prisma.user.deleteMany();
+    await prisma.keyLogEntry.deleteMany();
     ann = await createUser('ann');
     bob = await createUser('bob');
     cat = await createUser('cat');
@@ -518,6 +520,11 @@ describe('Privy API', () => {
         .post(`/mls/chats/${groupId}/claim`, { deviceIds: [device('ned')] })
         .expect(200);
       expect(claimed.body[0].keyPackage).toBe(b64('ned-1'));
+      // prekeys are handed out only for devices that actually need adding
+      const refused = await api(mia)
+        .post(`/mls/chats/${groupId}/claim`, { deviceIds: [device('nobody')] })
+        .expect(200);
+      expect(refused.body).toEqual([]);
       const res = await commit(mia, 0, ['ned']).expect(200);
       expect(res.body.epoch).toBe(1);
       expect(await inbox(mia)).toEqual([]);
@@ -654,6 +661,31 @@ describe('Privy API', () => {
       expect(await inbox(ned)).toEqual([]);
       await commit(mia, 5, [], ['ned']).expect(200);
       await send(mia, 6, 'alone').expect(201);
+    });
+
+    it('publishes every account key in an append-only log', async () => {
+      const read = async (from: number) =>
+        (await api(ned).get(`/mls/log?from=${from}`).expect(200)).body;
+      const before = await read(0);
+      expect(before.entries).toHaveLength(before.size);
+      expect(before.entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ userId: ned.id, key: b64('ned') }),
+        ]),
+      );
+      const root = (entries: any[]) =>
+        treeRoot(entries.map(leafHash)).toString('base64');
+      expect(root(before.entries)).toBe(before.root);
+      // saving the same key again adds nothing; a new one is appended
+      await api(ned).put('/mls/identity', account('ned')).expect(200);
+      expect((await read(0)).size).toBe(before.size);
+      const cat = await createUser('kit');
+      await api(cat).put('/mls/identity', account('kit')).expect(200);
+      const after = await read(before.size);
+      expect(after.entries).toEqual([
+        { index: before.size, userId: cat.id, key: b64('kit') },
+      ]);
+      expect(root([...before.entries, ...after.entries])).toBe(after.root);
     });
 
     it('relays a linking request only within one account', async () => {

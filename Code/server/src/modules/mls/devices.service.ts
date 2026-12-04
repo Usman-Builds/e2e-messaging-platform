@@ -10,6 +10,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SessionService } from '../auth/session.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { KeyLogService } from './key-log.service';
 import { IdentityDto, KeyPackagesDto, RegisterDeviceDto } from './dto';
 
 const MAX_DEVICES = 10;
@@ -23,6 +24,7 @@ export class DevicesService {
     private readonly sessions: SessionService,
     private readonly realtime: RealtimeService,
     private readonly notifications: NotificationsService,
+    private readonly keyLog: KeyLogService,
   ) {}
 
   identity(userId: number) {
@@ -47,14 +49,20 @@ export class DevicesService {
       });
       for (const { id } of devices) await this.drop(id, user.sid);
     }
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        identityKey: dto.identityKey,
-        identityBackup: dto.backup,
-        storyKey: dto.storyKey,
-        storyKeySignature: dto.storyKeySignature,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          identityKey: dto.identityKey,
+          identityBackup: dto.backup,
+          storyKey: dto.storyKey,
+          storyKeySignature: dto.storyKeySignature,
+        },
+      });
+      // a key is published before anyone can be offered it
+      if (current.identityKey !== dto.identityKey) {
+        await this.keyLog.append(tx, user.id, dto.identityKey);
+      }
     });
     // status keys sent to the old account key can no longer be opened
     if (replaced) {

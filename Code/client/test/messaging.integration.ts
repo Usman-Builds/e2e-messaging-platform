@@ -8,6 +8,8 @@ import { before, test } from "node:test";
 import type { DeliveryApi } from "../src/lib/messaging/api.ts";
 import { Messenger, WaitingError } from "../src/lib/messaging/engine.ts";
 import { writeHistory } from "../src/lib/messaging/history.ts";
+import { KeyLog } from "../src/lib/messaging/keylog.ts";
+import { checkSafetyQr, safetyQr } from "../src/lib/messaging/trust.ts";
 import { approveLink, formatCode, parseCode, requestLink, type Transfer } from "../src/lib/messaging/link.ts";
 import { serverApi, type Request, type ServerApi } from "../src/lib/messaging/http.ts";
 import { createIdentity, recoverIdentity, type Device } from "../src/lib/messaging/setup.ts";
@@ -391,3 +393,65 @@ test("a trusted device links a new one and hands over history", async () => {
   await assert.rejects(linked.messenger.sync());
 });
 
+
+test("the key log is verified, and what it hides is refused", async () => {
+  const [fay, gus] = await Promise.all(["fay", "gus"].map(account));
+  await befriend(fay, gus);
+  const f = await fresh(fay);
+  const g = await fresh(gus);
+  await f.messenger.checkLog();
+  assert.equal(await f.messenger.keyLog.fault(), undefined);
+  assert.ok((await f.messenger.keyLog.head())!.size > 1);
+
+  // a key the server never published is not accepted
+  const forged = btoa("k".repeat(32));
+  await assert.rejects(f.messenger.trust.see(gus.id + 100_000, forged));
+
+  // a different history shown to a contact comes out when notes are compared
+  const chat = (await fay.request<{ id: number }>("post", "/chats", { userId: gus.id })).id;
+  await say(f, chat, "hello");
+  await g.messenger.sync();
+  assert.equal(await g.messenger.keyLog.fault(), undefined);
+  const head = (await g.messenger.keyLog.head())!;
+  await g.messenger.keyLog.compare({ size: head.size, root: btoa("r".repeat(32)) });
+  assert.match((await g.messenger.keyLog.fault())!, /different record/);
+});
+
+test("a server that rewrites its key log is caught", async () => {
+  const hal = await account("hal");
+  let tamper = false;
+  const h = await fresh(hal, (api) => ({
+    ...api,
+    log: async (from) => {
+      const page = await api.log(from);
+      return tamper ? { ...page, root: btoa("r".repeat(32)) } : page;
+    },
+  }));
+  tamper = true;
+  await assert.rejects(h.messenger.checkLog());
+  assert.match((await h.messenger.keyLog.fault())!, /rewritten/);
+});
+
+test("a key published in our name without us is noticed", async () => {
+  const ida = await account("ida");
+  const first = await fresh(ida);
+  // someone with the sign-in replaces the key behind this device's back
+  await fresh(ida);
+  // the old session was cut off, so read the log through a new one
+  const session = await http()<{ accessToken: string }>("post", "/auth/login", {
+    email: ida.email,
+    password: "password123",
+  });
+  const api = serverApi(http(session.accessToken));
+  const log = new KeyLog(first.vault, (from) => api.delivery.log(from));
+  await log.monitor(ida.id, btoa(String.fromCharCode(...first.messenger.device.account.publicKey)));
+  assert.match((await log.fault())!, /your account/);
+});
+
+test("safety codes only match the right contact", () => {
+  const number = Array.from({ length: 12 }, () => "12345").join(" ");
+  const shown = safetyQr(7, number);
+  assert.equal(checkSafetyQr(shown, 7, number), "match");
+  assert.equal(checkSafetyQr(shown, 8, number), "other");
+  assert.equal(checkSafetyQr(shown, 7, number.replace("1", "2")), "mismatch");
+});

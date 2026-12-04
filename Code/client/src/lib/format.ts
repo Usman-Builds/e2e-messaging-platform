@@ -45,7 +45,9 @@ export function chatName(chat: ServerChat, meId: number) {
 }
 
 export function chatAvatar(chat: ServerChat, meId: number) {
-  return (chat.type === "GROUP" ? chat.avatar : peerOf(chat, meId)?.avatar) ?? "";
+  return (
+    (chat.type === "GROUP" ? chat.avatar : peerOf(chat, meId)?.avatar) ?? ""
+  );
 }
 
 const labels: Record<MessageType, string> = {
@@ -79,7 +81,8 @@ const senderColors = [
 ];
 
 /** A stable colour for each member's name in a group. */
-export const senderColor = (id: number) => senderColors[id % senderColors.length];
+export const senderColor = (id: number) =>
+  senderColors[id % senderColors.length];
 
 /** Elapsed time as m:ss, or h:mm:ss from an hour. */
 export function duration(ms: number) {
@@ -88,7 +91,9 @@ export function duration(ms: number) {
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor(total / 60) % 60;
   const seconds = two(total % 60);
-  return hours ? `${hours}:${two(minutes)}:${seconds}` : `${minutes}:${seconds}`;
+  return hours
+    ? `${hours}:${two(minutes)}:${seconds}`
+    : `${minutes}:${seconds}`;
 }
 
 export const memberName = (chat: ServerChat, userId: number, meId: number) =>
@@ -102,6 +107,16 @@ export function noticeText(notice: Notice, chat: ServerChat, meId: number) {
   const name = (id: number) => memberName(chat, id, meId);
   const list = (ids: number[]) =>
     ids.map((id) => (id === meId ? "you" : name(id))).join(", ");
+  // nobody joins or leaves a one-to-one chat: this is a person's devices all
+  // being replaced, which happens when they reset their encryption
+  if (chat.type === "DIRECT" && "users" in notice) {
+    const whose = notice.users.includes(meId)
+      ? "Your"
+      : `${list(notice.users)}'s`;
+    return notice.kind === "added"
+      ? `${whose} new device was added`
+      : `${whose} old devices were removed`;
+  }
   switch (notice.kind) {
     case "added":
       return `${name(notice.by)} added ${list(notice.users)}`;

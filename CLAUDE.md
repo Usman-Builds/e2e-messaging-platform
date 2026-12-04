@@ -50,7 +50,7 @@ npm run test:integration   # engine against a running API (PRIVY_TEST_API, defau
 The server never holds a plaintext message, file or private key, and keeps no message history. Design and status against the requirements: `docs/E2EE.md`. Deployment (Render, Neon, Cloudinary): `docs/DEPLOY.md` and `render.yaml`.
 
 - Every chat is an MLS group (RFC 9420, `ts-mls`, X-Wing suite) whose members are devices. `client/src/lib/mls` is the protocol layer; `client/src/lib/messaging/engine.ts` (`Messenger`) drives it and is the only way the app sends or reads.
-- Each account has an Ed25519 identity key that certifies device keys. It is backed up on the server encrypted with a passphrase (Argon2id). Other users' keys are pinned (`messaging/trust.ts`).
+- Each account has an Ed25519 identity key that certifies device keys. It is backed up on the server encrypted with a passphrase (Argon2id). Other users' keys are pinned (`messaging/trust.ts`) and accepted only if they appear in the server's append-only key log (`messaging/keylog.ts`, `modules/mls/key-log.service.ts`; both hash the tree the same way).
 - A new device is linked by a code a trusted device approves (`messaging/link.ts`), which carries the account key and history; the passphrase is the fallback.
 - Messages live only in the device's encrypted IndexedDB store (`messaging/vault.ts`, `browser.ts`). MLS keys are used once, so ciphertext cannot be re-read later; history reaches a new device only through linking.
 - MLS state must be saved before its output leaves the device, and everything touching a group runs under the engine's lock.

@@ -1,12 +1,11 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
-import { base64 } from "@/src/lib/mls/encoding";
 import { chatAvatar, chatName, peerOf, presence } from "@/src/lib/format";
 import { uploadToCloudinary } from "@/src/utils/cloudinary";
 import { ChatsService } from "@/src/services/chats.service";
@@ -15,6 +14,7 @@ import type { Chat } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Avatar from "../ui/Avatar";
 import { SidePanel } from "../ui/Panel";
+import VerifyContact from "./VerifyContact";
 
 function useAction() {
   const client = useQueryClient();
@@ -31,23 +31,11 @@ function useAction() {
 }
 
 function DirectInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
-  const { me, messenger } = useSession();
+  const { me } = useSession();
   const act = useAction();
   const router = useRouter();
   const peer = peerOf(chat, me.id);
   const contact = useContacts().data?.find((c) => c.id === peer?.id);
-  const number = useQuery({
-    queryKey: ["safety", peer?.id, peer?.identityKey],
-    queryFn: async () => {
-      if (peer!.identityKey) {
-        await messenger.trust.see(peer!.id, peer!.identityKey);
-      }
-      const mine = base64(messenger.device.account.publicKey);
-      return (await messenger.trust.safetyNumber(mine, peer!.id)) ?? null;
-    },
-    enabled: !!peer,
-    networkMode: "always",
-  });
   if (!peer) return <p className="text-muted">This account was deleted.</p>;
   const leave = () => {
     onClose();
@@ -59,15 +47,7 @@ function DirectInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
       <p className="text-sm text-muted">@{peer.username}</p>
       <p className="text-sm">{peer.status}</p>
       <p className="text-xs text-muted">{presence(peer)}</p>
-      <div className="rounded-lg border border-line p-3">
-        <p className="text-xs text-muted">
-          Safety number. Compare it with {peer.name} in person; if it matches,
-          your chat is not being intercepted.
-        </p>
-        <p className="mt-2 font-mono text-sm">
-          {number.data ?? "Your contact has not set up encryption yet"}
-        </p>
-      </div>
+      <VerifyContact peer={peer} />
       {contact && (
         <div className="flex gap-2">
           <button
