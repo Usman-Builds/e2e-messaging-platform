@@ -161,6 +161,11 @@ export class DevicesService {
     }
     // asks the device, if it is connected, to erase itself before it is cut off
     this.realtime.emitToUser(user.id, 'device:revoked', { deviceId });
+    // and again whenever it next calls, in case it was not connected
+    await this.prisma.device.update({
+      where: { id: deviceId },
+      data: { erase: true },
+    });
     await this.drop(deviceId);
     await this.announce(user.id);
     return { revoked: true };

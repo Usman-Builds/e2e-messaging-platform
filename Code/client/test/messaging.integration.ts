@@ -8,6 +8,7 @@ import { before, test } from "node:test";
 import type { DeliveryApi } from "../src/lib/messaging/api.ts";
 import { Messenger, WaitingError } from "../src/lib/messaging/engine.ts";
 import { writeHistory } from "../src/lib/messaging/history.ts";
+import { cleanDetails, supersedes } from "../src/lib/messaging/details.ts";
 import { KeyLog } from "../src/lib/messaging/keylog.ts";
 import { checkSafetyQr, safetyQr } from "../src/lib/messaging/trust.ts";
 import { approveLink, formatCode, parseCode, requestLink, type Transfer } from "../src/lib/messaging/link.ts";
@@ -158,7 +159,7 @@ test("replies, reactions, pins and deletion travel inside the encryption", async
 });
 
 test("groups: newcomers see only what follows, leavers see nothing after", async () => {
-  group = (await ann.request<{ id: number }>("post", "/groups", { name: "g", memberIds: [bob.id, cat.id] })).id;
+  group = (await ann.request<{ id: number }>("post", "/groups", { memberIds: [bob.id, cat.id] })).id;
   await a.messenger.establish(group);
   await say(a, group, "founders only");
   await Promise.all([b, c].map((x) => x.messenger.sync()));
@@ -455,3 +456,43 @@ test("safety codes only match the right contact", () => {
   assert.equal(checkSafetyQr(shown, 8, number), "other");
   assert.equal(checkSafetyQr(shown, 7, number.replace("1", "2")), "mismatch");
 });
+
+test("group names and pictures reach members, newcomers too, and not the server", async () => {
+  const [jo, kim, lee] = await Promise.all(["jo", "kim", "lee"].map(account));
+  await befriend(jo, kim);
+  await befriend(jo, lee);
+  const [j, k, l] = await Promise.all([fresh(jo), fresh(kim), fresh(lee)]);
+  const id = (await jo.request<{ id: number }>("post", "/groups", { memberIds: [kim.id] })).id;
+  await j.messenger.establish(id);
+  const avatar = "data:image/jpeg;base64,/9j/4AAQ";
+  await j.messenger.setDetails(id, { name: "Climbers", description: "Sundays", avatar });
+  await k.messenger.sync();
+  assert.equal((await k.messenger.details(id))?.name, "Climbers");
+  assert.equal((await k.messenger.details(id))?.avatar, avatar);
+
+  // someone added later is told by whoever added them
+  await jo.request("post", `/groups/${id}/participants`, { userId: lee.id });
+  await j.messenger.establish(id, [lee.id]);
+  await j.messenger.sync();
+  await l.messenger.sync();
+  assert.equal((await l.messenger.details(id))?.description, "Sundays");
+
+  await assert.rejects(k.messenger.setDetails(id, { name: "Mine now" }), /admins/);
+  assert.ok(!JSON.stringify(await jo.request("get", `/chats/${id}`)).includes("Climbers"));
+
+  await j.messenger.setDetails(id, { name: "Boulderers" });
+  await Promise.all([k, l].map((x) => x.messenger.sync()));
+  assert.equal((await l.messenger.details(id))?.name, "Boulderers");
+  assert.equal((await k.messenger.details(id))?.description, "Sundays");
+});
+
+test("group details from others are cleaned and ranked", () => {
+  assert.equal(cleanDetails({ name: "x", avatar: "https://evil.example/p.png" }).avatar, undefined);
+  assert.equal(cleanDetails({ name: "n".repeat(200) }).name.length, 80);
+  const admin = { version: 5, official: true };
+  assert.ok(supersedes({ version: 1, official: false }));
+  assert.ok(!supersedes({ version: 9, official: false }, admin));
+  assert.ok(!supersedes({ version: 4, official: true }, admin));
+  assert.ok(supersedes({ version: 1, official: true }, { version: 99, official: false }));
+});
+

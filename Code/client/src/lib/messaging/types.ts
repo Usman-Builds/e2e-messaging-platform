@@ -85,6 +85,13 @@ export type Payload = { seq: number } & (
       /** the key log as the sender sees it */
       head?: { size: number; root: string };
     }
+  | {
+      t: "details";
+      version: number;
+      name: string;
+      description: string;
+      avatar?: string;
+    }
   | { t: "reaction"; id: string; emoji: string; add: boolean }
   | { t: "delete"; id: string }
   | { t: "pin"; id: string; pinned: boolean }

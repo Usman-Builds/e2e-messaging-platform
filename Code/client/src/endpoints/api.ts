@@ -1,4 +1,5 @@
 import axios from "axios";
+import { eraseCurrent } from "../lib/messaging/browser";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -21,12 +22,15 @@ apiClient.interceptors.request.use((config) => {
 
 apiClient.interceptors.response.use(
   (res) => res,
-  (err) => {
+  async (err) => {
     // An expired or revoked session sends the user back to sign in.
     if (err.response?.status === 401 && getToken()) {
       const url: string = err.config?.url ?? "";
       if (!url.startsWith("/auth/")) {
         setToken(null);
+        if (err.response.data?.message === "DEVICE_REMOVED") {
+          await eraseCurrent().catch(() => undefined);
+        }
         window.location.assign("/login");
       }
     }

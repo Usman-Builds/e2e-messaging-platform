@@ -6,8 +6,8 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
+import { smallPicture } from "@/src/lib/picture";
 import { chatAvatar, chatName, peerOf, presence } from "@/src/lib/format";
-import { uploadToCloudinary } from "@/src/utils/cloudinary";
 import { ChatsService } from "@/src/services/chats.service";
 import { ContactsService } from "@/src/services/contacts.service";
 import type { Chat } from "@/src/types/api";
@@ -105,8 +105,11 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   const changePicture = async (file?: File) => {
     if (!file) return;
     await act(async () => {
-      const avatar = await uploadToCloudinary(file);
-      await ChatsService.updateGroup(chat.id, { avatar });
+      const avatar = await smallPicture(file);
+      await messenger.setDetails(chat.id, {
+        name: name.trim() || chat.name || "Group",
+        avatar,
+      });
     });
   };
 
@@ -134,7 +137,7 @@ function GroupInfo({ chat, onClose }: { chat: Chat; onClose: () => void }) {
               onClick={() =>
                 act(
                   () =>
-                    ChatsService.updateGroup(chat.id, {
+                    messenger.setDetails(chat.id, {
                       name: name.trim(),
                       description,
                     }),

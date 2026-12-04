@@ -30,7 +30,7 @@ Source specs: `Documents/Features.docx`, `Documents/Endpoints.docx`.
 ## Decisions where the spec conflicts with end-to-end encryption
 
 - `POST /media/upload` says "encrypt on server". Files are encrypted in the browser; the server only stores ciphertext.
-- `GET /search?q=` cannot read message text. It searches people and chat names; message search runs in the browser over decrypted history.
+- `GET /search?q=` cannot read message text. It searches people; message search runs in the browser over decrypted history.
 - Messaging runs over MLS and the server keeps no history (see `E2EE.md`), so endpoints in the spec that list or edit stored messages no longer exist; the client does these locally and sends encrypted events.
 - Private keys are backed up on the server only after encryption with a passphrase that never leaves the browser.
 
@@ -52,6 +52,7 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - Timestamps, membership, message sizes (within a bucket) and who talks to whom are visible to the server.
 - `ts-mls` has had no formal security audit.
 - Every device downloads the whole key transparency log.
+- Group names and pictures reach a newly added device only once the member who added it is next online; until then it shows "Group".
 - Calls are one-to-one.
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
 - The requirements in `Documents/` are not met yet; see `E2EE.md`.

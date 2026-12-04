@@ -343,15 +343,19 @@ describe('Privy API', () => {
   describe('groups', () => {
     it('manages members, roles, muting, removal and deletion', async () => {
       await api(ann)
-        .post('/groups', { name: 'x', memberIds: [999999] })
+        .post('/groups', { memberIds: [999999] })
         .expect(400);
       const res = await api(ann)
-        .post('/groups', { name: 'Team', memberIds: [bob.id] })
+        .post('/groups', { memberIds: [bob.id] })
         .expect(201);
       const g = `/groups/${res.body.id}`;
       await api(bob).post(`${g}/participants`, { userId: cat.id }).expect(403);
       await api(ann).post(`${g}/participants`, { userId: cat.id }).expect(201);
-      await api(ann).put(g, { description: 'About' }).expect(200);
+      // names and pictures are encrypted between members: the server takes none
+      await api(ann)
+        .post('/groups', { name: 'Team', memberIds: [bob.id] })
+        .expect(400);
+      expect(res.body.name).toBeUndefined();
       await api(ann).post(`${g}/admins/${bob.id}`).expect(200);
       await api(ann).delete(`${g}/admins/${bob.id}`).expect(200);
       await api(bob).post(`${g}/mute/${bob.id}`).expect(200);
@@ -485,7 +489,7 @@ describe('Privy API', () => {
         await api(other).post('/contacts', { username: 'mia' });
       }
       const group = await api(mia)
-        .post('/groups', { name: 'mls', memberIds: [ned.id] })
+        .post('/groups', { memberIds: [ned.id] })
         .expect(201);
       groupId = group.body.id;
     });
@@ -632,7 +636,9 @@ describe('Privy API', () => {
       await api(mia)
         .delete(`/mls/devices/${device('phone')}`)
         .expect(200);
-      await api(miaPhone).get('/mls/sync').expect(401);
+      // refused in a way that tells it to erase itself, however late it calls
+      const refused = await api(miaPhone).get('/mls/sync').expect(401);
+      expect(refused.body.message).toBe('DEVICE_REMOVED');
       expect((await state(ned)).stale).toEqual([
         { deviceId: device('phone'), userId: mia.id },
       ]);

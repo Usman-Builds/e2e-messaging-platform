@@ -33,15 +33,18 @@ export default function NewGroup({
     e.preventDefault();
     setBusy(true);
     try {
-      const group = await ChatsService.createGroup({
-        name: name.trim(),
-        description: description.trim() || undefined,
-        memberIds: members,
-      });
-      // set up the encrypted conversation with exactly the people chosen
+      const group = await ChatsService.createGroup(members);
+      // set up the encrypted conversation with exactly the people chosen, then
+      // tell them what it is called: the server never learns that
       await messenger
         .establish(group.id, members)
-        .catch((error) => console.warn("Messaging:", error));
+        .then(() =>
+          messenger.setDetails(group.id, {
+            name: name.trim(),
+            description: description.trim(),
+          }),
+        )
+        .catch((error) => toast.error(errorMessage(error)));
       void client.invalidateQueries({ queryKey: ["chats"] });
       onDone();
       router.push(`/chats/${group.id}`);

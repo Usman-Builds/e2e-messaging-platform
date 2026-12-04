@@ -14,7 +14,7 @@ Create a project. Copy two connection strings:
 ## 2. Cloudinary
 
 - From the dashboard: cloud name, API key and API secret, for the API service.
-- Create an **unsigned** upload preset, restricted to images with a size limit, for profile and group pictures. These pictures are **not** encrypted.
+- Create an **unsigned** upload preset, restricted to images with a size limit, for profile pictures. These pictures are **not** encrypted (group pictures are, and do not go there).
 - The free plan refuses raw files above 10 MB, so attachments are limited to 10 MB there. On a larger plan raise `MAX_UPLOAD_MB` and `NEXT_PUBLIC_MAX_FILE_MB` together (the app supports up to 25).
 
 ## 3. STUN and TURN

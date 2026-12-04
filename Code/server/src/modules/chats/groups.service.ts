@@ -8,7 +8,7 @@ import { AccessService } from '../access/access.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { ChatsService } from './chats.service';
-import { CreateGroupDto, UpdateGroupDto } from './dto';
+import { CreateGroupDto } from './dto';
 import { MembershipService } from './membership.service';
 
 @Injectable()
@@ -43,9 +43,6 @@ export class GroupsService {
     const group = await this.prisma.conversation.create({
       data: {
         type: 'GROUP',
-        name: dto.name,
-        description: dto.description,
-        avatar: dto.avatar || null,
         participants: {
           create: [
             { userId, role: 'OWNER' as const },
@@ -57,20 +54,6 @@ export class GroupsService {
     await this.announce(members, group.id, userId);
     this.chats.changed([userId, ...members], group.id);
     return this.chats.get(userId, group.id);
-  }
-
-  async update(userId: number, groupId: number, dto: UpdateGroupDto) {
-    await this.membership.requireGroup(userId, groupId, ['OWNER', 'ADMIN']);
-    await this.prisma.conversation.update({
-      where: { id: groupId },
-      data: {
-        name: dto.name,
-        description: dto.description,
-        avatar: dto.avatar === '' ? null : dto.avatar,
-      },
-    });
-    await this.broadcast(groupId);
-    return this.chats.get(userId, groupId);
   }
 
   async delete(userId: number, groupId: number) {

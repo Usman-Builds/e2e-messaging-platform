@@ -4,12 +4,8 @@ import {
   IsBoolean,
   IsInt,
   IsOptional,
-  IsString,
-  IsUrl,
   Max,
-  MaxLength,
   Min,
-  MinLength,
   ValidateIf,
 } from 'class-validator';
 
@@ -38,23 +34,8 @@ export class EphemeralDto {
   seconds: number | null;
 }
 
-const given = (_: unknown, v: unknown) =>
-  v !== undefined && v !== null && v !== '';
-
-export class UpdateGroupDto {
-  @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
-  @IsOptional() @IsString() @MaxLength(500) description?: string;
-  @ValidateIf(given)
-  @IsUrl({ protocols: ['https'], require_protocol: true })
-  avatar?: string;
-}
-
+/** A group's name and picture are encrypted, so only members are listed here. */
 export class CreateGroupDto {
-  @IsString() @MinLength(1) @MaxLength(80) name: string;
-  @IsOptional() @IsString() @MaxLength(500) description?: string;
-  @ValidateIf(given)
-  @IsUrl({ protocols: ['https'], require_protocol: true })
-  avatar?: string;
   @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) memberIds: number[];
 }
 

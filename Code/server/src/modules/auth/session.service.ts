@@ -1,9 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'crypto';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+
+/** The client erases what it stores when it is refused with this. */
+export const DEVICE_REMOVED = 'DEVICE_REMOVED';
 
 /** Each access token is tied to a revocable session row. */
 @Injectable()
@@ -37,8 +40,13 @@ export class SessionService {
     if (!payload.sid || !payload.sub) return null;
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sid },
+      include: { device: { select: { erase: true } } },
     });
-    if (!session || session.revokedAt || session.userId !== payload.sub) {
+    if (!session || session.userId !== payload.sub) return null;
+    if (session.revokedAt) {
+      if (session.device?.erase) {
+        throw new UnauthorizedException(DEVICE_REMOVED);
+      }
       return null;
     }
     return { id: payload.sub, email: payload.email!, sid: payload.sid };
