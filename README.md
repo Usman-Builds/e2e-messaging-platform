@@ -38,4 +38,4 @@ Each stays off until configured in the server's `.env` (see `.env.example`):
 | SMS for offline users | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |
 | Calls across strict NATs | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
 
-Profile and group pictures upload to Cloudinary with an unsigned preset (`Code/client/src/utils/cloudinary.ts`) and are not encrypted.
+Profile pictures upload to Cloudinary with an unsigned preset (`Code/client/src/utils/cloudinary.ts`) and are not encrypted. Group pictures travel inside the encryption.

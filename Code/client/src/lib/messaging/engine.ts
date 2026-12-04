@@ -35,6 +35,12 @@ import {
   type GroupStatus,
   httpStatus,
 } from "./api.ts";
+import {
+  cleanDetails,
+  type GroupDetails,
+  type StoredDetails,
+  supersedes,
+} from "./details.ts";
 import { type Roster, readHistory } from "./history.ts";
 import { KeyLog } from "./keylog.ts";
 import { Trust } from "./trust.ts";
@@ -108,6 +114,7 @@ const unique = <T>(values: T[]) => [...new Set(values)];
 export class Messenger {
   readonly trust: Trust;
   readonly keyLog: KeyLog;
+  private readonly sharing = new Set<number>();
   private readonly api: DeliveryApi;
   private readonly vault: Vault;
   readonly device: Device;
@@ -215,6 +222,7 @@ export class Messenger {
   async sync() {
     await this.lock(() => this.drain());
     await this.sendReceipts();
+    await this.shareDetails();
   }
 
   private async drain() {
@@ -369,6 +377,13 @@ export class Messenger {
     delete group.pending;
     await this.saveGroup(group);
     await this.remember(group.chatId, members(state), before);
+    const joined = members(state).some(
+      (m) => !before.some((n) => n.deviceId === m.deviceId),
+    );
+    const details = await this.details(group.chatId);
+    if (joined && details) {
+      await this.vault.put("details", group.chatId, { ...details, share: true });
+    }
     // the first commit creates the group: there is nothing to announce
     if (epoch(state) > 1) {
       const last = (await this.messages(group.chatId))
@@ -505,6 +520,9 @@ export class Messenger {
         }
       }
       return;
+    }
+    if (payload.t === "details") {
+      return this.receiveDetails(chatId, sender.userId, payload);
     }
     await this.alter(chatId, sender.userId, payload);
   }
@@ -763,6 +781,7 @@ export class Messenger {
     const info = await this.api.chat(chatId);
     await this.lock(() => this.ensure(info, invite));
     this.emit(chatId);
+    await this.shareDetails();
   }
 
   /** Applies pending membership changes, without creating anything. */
@@ -776,6 +795,89 @@ export class Messenger {
     });
     this.emit(chatId);
     await this.sendReceipts();
+    await this.shareDetails();
+  }
+
+  // ---------------------------------------------------------------- details
+
+  details(chatId: number) {
+    return this.vault.get<StoredDetails>("details", chatId);
+  }
+
+  /** Changes a group's name, description or picture, for admins. */
+  async setDetails(chatId: number, patch: Partial<GroupDetails>) {
+    const info = await this.api.chat(chatId);
+    if (!info.moderators.includes(this.me)) {
+      throw new Error("Only admins can change group details");
+    }
+    const old = await this.details(chatId);
+    const next = cleanDetails({ ...old, ...patch });
+    if (!next.name) throw new Error("A group needs a name");
+    await this.vault.put("details", chatId, {
+      ...next,
+      version: Math.max((old?.version ?? 0) + 1, this.now()),
+      official: true,
+      // stays set until it has gone out
+      share: true,
+    });
+    this.emit(chatId);
+    await this.publishDetails(chatId);
+  }
+
+  private async publishDetails(chatId: number) {
+    const stored = await this.details(chatId);
+    if (!stored) return;
+    const { name, description, avatar, version } = stored;
+    await this.transmit(chatId, {
+      t: "details",
+      version,
+      name,
+      description,
+      avatar,
+    });
+    const now = await this.details(chatId);
+    if (now?.version === version) {
+      await this.vault.put("details", chatId, { ...now, share: false });
+    }
+  }
+
+  /** Tells newly added devices what the groups they joined are called. */
+  private async shareDetails() {
+    for (const [key, stored] of await this.vault.entries<StoredDetails>(
+      "details",
+    )) {
+      const chatId = Number(key);
+      if (!stored.share || this.sharing.has(chatId)) continue;
+      this.sharing.add(chatId);
+      try {
+        const group = await this.group(chatId);
+        if (group && !group.lost && !group.pending) {
+          await this.publishDetails(chatId);
+        }
+      } catch (err) {
+        this.report(err);
+      } finally {
+        this.sharing.delete(chatId);
+      }
+    }
+  }
+
+  private async receiveDetails(
+    chatId: number,
+    by: number,
+    payload: Extract<Payload, { t: "details" }>,
+  ) {
+    const info = await this.api.chat(chatId);
+    if (info.type !== "GROUP") return;
+    const incoming = {
+      version: payload.version,
+      official: info.moderators.includes(by),
+    };
+    const current = await this.details(chatId);
+    if (!supersedes(incoming, current)) return;
+    const next = cleanDetails(payload);
+    if (!next.name) return;
+    await this.vault.put("details", chatId, { ...next, ...incoming });
   }
 
   /** Who can actually read the conversation, as this device sees it. */
@@ -1035,6 +1137,7 @@ export class Messenger {
     }
     await this.vault.delete("group", chatId);
     await this.vault.delete("chat", chatId);
+    await this.vault.delete("details", chatId);
     this.emit(chatId);
   }
 

@@ -180,9 +180,6 @@ model Conversation {
   id                  Int              @id @default(autoincrement())
   type                ConversationType
   directKey           String?          @unique // "lowId:highId" for one-to-one chats
-  name                String?
-  description         String?
-  avatar              String?
   disappearingSeconds Int?
   mlsEpoch            Int              @default(0)
   createdAt           DateTime         @default(now())
@@ -351,6 +348,8 @@ model Device {
   createdAt    DateTime  @default(now())
   lastSeenAt   DateTime  @default(now())
   revokedAt    DateTime?
+  /// removed by its owner: it is told to erase itself whenever it calls
+  erase        Boolean   @default(false)
 
   sessions    Session[]
   keyPackages KeyPackage[]

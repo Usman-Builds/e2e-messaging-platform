@@ -2,7 +2,7 @@
 
 Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
 
-**The app does not yet meet that document.** Messages, files, stories and call set-up run over MLS, devices are linked through one another and account keys are published in a transparency log, but encrypted group details and an independent audit are still missing.
+**The app does not fully meet that document.** Messages, files, stories, group details and call set-up are end-to-end encrypted, devices are linked through one another and account keys are published in a transparency log. Still missing: an independent audit and the other proof in §13, sealed sender, encrypted profiles and private contact discovery (§12), and group calls (§6). The protocol is described in `PROTOCOL.md`.
 
 ## Decisions (2026-12-04)
 
@@ -12,7 +12,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 
 ## Status
 
-| § | Requirement | State | Stage |
+| § | Requirement | State | Note |
 |---|---|---|---|
 | 1 | Keys generated on the device, never sent in plaintext | Met | |
 | 1 | Each device has its own keys | Met | |
@@ -25,7 +25,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 3 | Detecting dropped or reordered messages | Met: per-device sequence numbers, shown as a notice | |
 | 4 | Server cannot add a hidden member or device | Met: only member-signed commits change membership, and devices must be certified by the account key | |
 | 4 | Members told of joins and leaves; keys rotate | Met, derived from the signed commits | |
-| 4 | Encrypted group name and picture | Missing | 6 |
+| 4 | Encrypted group name and picture | Met: held only by members' devices. Who is in a group and who administers it is known to the server | |
 | 5 | Files, names, types and thumbnails encrypted, integrity checked | Met | |
 | 5 | File size padding | Met: padded to size buckets before encryption | |
 | 6 | Call signalling over the encrypted channel | Met | |
@@ -46,8 +46,9 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 11 | Content security policy, no analytics | Met | |
 | 11 | Web client code trust | Inherent weakness of web delivery; disclose it | |
 | 12 | Message size padding | Met | |
-| 12 | Sealed sender, encrypted profiles, private discovery, minimal metadata | Missing. Reactions, receipts, pins and deletions are inside the encryption; who talks to whom and when is not | 6 |
-| 13 | Published specification | This file, to be completed | 6 |
+| 12 | Sealed sender, encrypted profiles, private discovery | Missing. Names, pictures and bios of people are readable by the server | |
+| 12 | Minimal metadata | Partial: reactions, receipts, pins, deletions and group details are inside the encryption; who talks to whom and when is not | |
+| 13 | Published specification | Met: `PROTOCOL.md` | |
 | 13 | Independent audit, bug bounty, reproducible builds | Needs outside parties or a release process. Required before claiming E2EE credibly | |
 
 ## Design of the MLS core
@@ -71,12 +72,15 @@ A key must be in the transparency log to be accepted at first contact. Comparing
 - Scheduled messages are sent by the sender's device, so only while the app is open.
 - Logging out discards the local storage key. The passphrase restores it, with the history.
 - Stories use a one-off key sealed to each contact's post-quantum story key, and are signed by the author's account key.
+- A group's name, description and picture are encrypted messages. Whoever adds a device passes them on. Groups made before this change lose their old name until an admin sets one.
 - A changed account key raises a warning in the chat. For a verified contact nothing is shared with the new key until approved.
 - Key transparency: the server appends every account key to a log hashed as in RFC 6962. Each device downloads the whole log, checks that it only grows and matches the server's root, refuses keys that are not in it, and warns if a key it does not know appears under its own account. Senders include their tree head inside encrypted messages, so a server showing two people different logs is caught when they talk. Limits: downloading the whole log suits a modest user base, a split view is only noticed between people who exchange messages, and nobody outside audits the log yet. The log keeps a user number and public key after an account is deleted.
 
-## Remaining stages
+## What is left
 
-6. **Metadata and proof**: encrypted group details, protocol description; then external audit.
+- **Outside proof (§13)**: an independent audit, including of `ts-mls`; a bug bounty; reproducible builds. These need other people or a release process.
+- **Metadata (§12)**: sealed sender, encrypted profiles, private contact discovery.
+- **Group calls (§6)**: not offered. Adding them with a media server would require SFrame.
 
 ## Disqualifiers in the document
 

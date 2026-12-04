@@ -56,9 +56,10 @@ export type Role = "OWNER" | "ADMIN" | "MEMBER";
 export interface ServerChat {
   id: number;
   type: "DIRECT" | "GROUP";
-  name: string | null;
-  description: string | null;
-  avatar: string | null;
+  /** a group's details come from this device: the server does not have them */
+  name?: string;
+  description?: string;
+  avatar?: string;
   disappearingSeconds: number | null;
   createdAt: string;
   activityAt: string;

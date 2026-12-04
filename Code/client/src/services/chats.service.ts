@@ -22,16 +22,8 @@ export const ChatsService = {
   ephemeral: async (id: number, seconds: number | null) =>
     apiClient.post(ENDPOINTS.CHATS.ACTION(id, "ephemeral"), { seconds }),
 
-  createGroup: async (data: {
-    name: string;
-    description?: string;
-    memberIds: number[];
-  }): Promise<ServerChat> =>
-    (await apiClient.post(ENDPOINTS.GROUPS.ROOT, data)).data,
-  updateGroup: async (
-    id: number,
-    data: { name?: string; description?: string; avatar?: string },
-  ) => apiClient.put(ENDPOINTS.GROUPS.ONE(id), data),
+  createGroup: async (memberIds: number[]): Promise<ServerChat> =>
+    (await apiClient.post(ENDPOINTS.GROUPS.ROOT, { memberIds })).data,
   deleteGroup: async (id: number) =>
     apiClient.delete(ENDPOINTS.GROUPS.ONE(id)),
   addMember: async (id: number, userId: number) =>

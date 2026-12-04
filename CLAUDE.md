@@ -47,14 +47,14 @@ npm run test:integration   # engine against a running API (PRIVY_TEST_API, defau
 
 ## Encryption model (spans both packages)
 
-The server never holds a plaintext message, file or private key, and keeps no message history. Design and status against the requirements: `docs/E2EE.md`. Deployment (Render, Neon, Cloudinary): `docs/DEPLOY.md` and `render.yaml`.
+The server never holds a plaintext message, file or private key, and keeps no message history. Design and status against the requirements: `docs/E2EE.md`; wire protocol: `docs/PROTOCOL.md`. Deployment (Render, Neon, Cloudinary): `docs/DEPLOY.md` and `render.yaml`.
 
 - Every chat is an MLS group (RFC 9420, `ts-mls`, X-Wing suite) whose members are devices. `client/src/lib/mls` is the protocol layer; `client/src/lib/messaging/engine.ts` (`Messenger`) drives it and is the only way the app sends or reads.
 - Each account has an Ed25519 identity key that certifies device keys. It is backed up on the server encrypted with a passphrase (Argon2id). Other users' keys are pinned (`messaging/trust.ts`) and accepted only if they appear in the server's append-only key log (`messaging/keylog.ts`, `modules/mls/key-log.service.ts`; both hash the tree the same way).
 - A new device is linked by a code a trusted device approves (`messaging/link.ts`), which carries the account key and history; the passphrase is the fallback.
 - Messages live only in the device's encrypted IndexedDB store (`messaging/vault.ts`, `browser.ts`). MLS keys are used once, so ciphertext cannot be re-read later; history reaches a new device only through linking.
 - MLS state must be saved before its output leaves the device, and everything touching a group runs under the engine's lock.
-- Reactions, pins, deletions and receipts are MLS application payloads. Stars, search and "delete for me" are local; scheduled messages are sent by the client.
+- Reactions, pins, deletions, receipts and group details (name, description, picture; the server stores none) are MLS application payloads. Stars, search and "delete for me" are local; scheduled messages are sent by the client.
 - Server side (`modules/mls`): devices, key packages, one commit per epoch, per-device queues deleted on acknowledgement. It must not be able to add anyone to a group.
 - AAD and exporter context strings bind ciphertext to its purpose. Changing one breaks existing data.
 - Files are encrypted and padded with one-off keys that travel inside the message (`lib/files.ts`).
@@ -79,4 +79,4 @@ The server never holds a plaintext message, file or private key, and keeps no me
 - Server state, and reads from the local message store, are TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
 - The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
 - Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).
-- Profile and group pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.
+- Profile pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

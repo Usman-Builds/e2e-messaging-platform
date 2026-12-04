@@ -6,13 +6,12 @@ import {
   Param,
   ParseIntPipe,
   Post,
-  Put,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { AddParticipantDto, CreateGroupDto, UpdateGroupDto } from './dto';
+import { AddParticipantDto, CreateGroupDto } from './dto';
 import { GroupsService } from './groups.service';
 
 const Id = (name: string) => Param(name, ParseIntPipe);
@@ -25,15 +24,6 @@ export class GroupsController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateGroupDto) {
     return this.groups.create(user.id, dto);
-  }
-
-  @Put(':id')
-  update(
-    @CurrentUser() user: AuthUser,
-    @Id('id') id: number,
-    @Body() dto: UpdateGroupDto,
-  ) {
-    return this.groups.update(user.id, id, dto);
   }
 
   @Delete(':id')

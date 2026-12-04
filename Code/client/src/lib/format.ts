@@ -106,7 +106,11 @@ export const memberName = (chat: ServerChat, userId: number, meId: number) =>
 export function noticeText(notice: Notice, chat: ServerChat, meId: number) {
   const name = (id: number) => memberName(chat, id, meId);
   const list = (ids: number[]) =>
-    ids.map((id) => (id === meId ? "you" : name(id))).join(", ");
+    ids
+      .map((id) => (id === meId ? "you" : name(id)))
+      .join(", ")
+      // the placeholder for someone gone is written to start a sentence
+      .replaceAll("A former member", "a former member");
   // nobody joins or leaves a one-to-one chat: this is a person's devices all
   // being replaced, which happens when they reset their encryption
   if (chat.type === "DIRECT" && "users" in notice) {

@@ -55,9 +55,6 @@ export class ChatsService {
     return {
       id: chat.id,
       type: chat.type,
-      name: chat.name,
-      description: chat.description,
-      avatar: chat.avatar,
       disappearingSeconds: chat.disappearingSeconds,
       createdAt: chat.createdAt,
       activityAt: chat.updatedAt,

@@ -169,6 +169,12 @@ export async function finishErasing() {
   if (userId) await wipeLocal(userId);
 }
 
+/** The device in use here was removed by its owner. */
+export async function eraseCurrent() {
+  const userId = Number(localStorage.getItem(CURRENT));
+  if (userId) await wipeLocal(userId);
+}
+
 /** On logout: what is stored stays unreadable until the passphrase returns. */
 export async function lockCurrent() {
   const userId = Number(localStorage.getItem(CURRENT));

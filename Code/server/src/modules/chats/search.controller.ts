@@ -14,8 +14,8 @@ export class SearchController {
   ) {}
 
   /**
-   * Message text is end-to-end encrypted, so the server can only match chat and
-   * contact names. Clients search message text locally after decrypting.
+   * Messages and group names are end-to-end encrypted, so the server can only
+   * match people. Clients search message text locally after decrypting.
    */
   @Get('search')
   async search(@CurrentUser() user: AuthUser, @Query('q') q: string) {
@@ -31,12 +31,8 @@ export class SearchController {
     ]);
     const match = (s?: string | null) => !!s?.toLowerCase().includes(needle);
     return {
-      chats: chats.filter(
-        (c) =>
-          match(c.name) ||
-          c.participants.some(
-            (p) => p.user.id !== user.id && match(p.user.name),
-          ),
+      chats: chats.filter((c) =>
+        c.participants.some((p) => p.user.id !== user.id && match(p.user.name)),
       ),
       contacts: contacts.filter((c) => match(c.name) || match(c.username)),
     };

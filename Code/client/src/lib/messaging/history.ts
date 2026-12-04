@@ -3,6 +3,7 @@
  * keys it expects of contacts, and who it agrees belongs in each chat. Group
  * keys are never copied; the new device is added to each group in its own right.
  */
+import type { StoredDetails } from "./details.ts";
 import type { Pin } from "./trust.ts";
 import type { Message } from "./types.ts";
 import type { Vault } from "./vault.ts";
@@ -17,6 +18,7 @@ export interface Roster {
 export interface History {
   pins?: Pin[];
   chats?: [string, Roster][];
+  groups?: [string, StoredDetails][];
   messages: Message[];
 }
 
@@ -30,6 +32,7 @@ export async function readHistory(vault: Vault, limit: number, now = Date.now())
   let head: Omit<History, "messages"> = {
     pins: await vault.list<Pin>("pin"),
     chats: await vault.entries<Roster>("chat"),
+    groups: await vault.entries<StoredDetails>("details"),
   };
   let batch: string[] = [];
   let size = 0;
@@ -56,6 +59,9 @@ export async function writeHistory(vault: Vault, part: string) {
   for (const pin of history.pins ?? []) await vault.put("pin", pin.userId, pin);
   for (const [chatId, roster] of history.chats ?? []) {
     await vault.put("chat", chatId, roster);
+  }
+  for (const [chatId, details] of history.groups ?? []) {
+    await vault.put("details", chatId, details);
   }
   for (const message of history.messages) {
     await vault.put("msg", `${message.chatId}:${message.id}`, message);

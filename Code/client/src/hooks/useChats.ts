@@ -15,7 +15,18 @@ export function useChats() {
       const chats = await Promise.all(
         (await ChatsService.list()).map(async (chat): Promise<Chat> => {
           const { last, unread } = await messenger.summary(chat.id);
-          return { ...chat, lastMessage: last, unreadCount: unread };
+          const details =
+            chat.type === "GROUP"
+              ? await messenger.details(chat.id)
+              : undefined;
+          return {
+            ...chat,
+            name: details?.name,
+            description: details?.description,
+            avatar: details?.avatar,
+            lastMessage: last,
+            unreadCount: unread,
+          };
         }),
       );
       const activity = (c: Chat) =>
