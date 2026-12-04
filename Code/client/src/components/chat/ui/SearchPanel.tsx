@@ -4,8 +4,7 @@ import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { preview, time } from "@/src/lib/format";
-import { type Hit, searchMessages } from "@/src/lib/search";
-import type { Chat } from "@/src/types/api";
+import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../../providers/E2EProvider";
 import { SidePanel } from "../../ui/Panel";
 
@@ -16,9 +15,9 @@ export default function SearchPanel({
   chat: Chat;
   onClose: () => void;
 }) {
-  const { keyring } = useSession();
+  const { messenger } = useSession();
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Hit[]>();
+  const [hits, setHits] = useState<Message[]>();
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -26,7 +25,7 @@ export default function SearchPanel({
     if (!query.trim()) return;
     setBusy(true);
     try {
-      setHits(await searchMessages(keyring, [chat.id], query));
+      setHits(await messenger.search([chat.id], query));
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -49,16 +48,16 @@ export default function SearchPanel({
         </button>
       </form>
       <p className="text-center text-xs text-muted">
-        Messages are decrypted and searched on this device.
+        Searches the messages kept on this device.
       </p>
       {hits?.length === 0 && (
         <p className="text-center text-sm text-muted">No messages found</p>
       )}
-      {hits?.map(({ message, content }) => (
+      {hits?.map((message) => (
         <div key={message.id} className="border-b border-line pb-2">
           <p className="text-xs text-muted">{time(message.sentAt)}</p>
           <p className="break-words text-sm">
-            {preview(message.type, content)}
+            {preview(message.type, message.content)}
           </p>
         </div>
       ))}

@@ -13,8 +13,8 @@ import {
 import { MdAddComment } from "react-icons/md";
 import { useChats } from "@/src/hooks/useChats";
 import { AuthService } from "@/src/services/auth.service";
-import { ChatsService } from "@/src/services/chats.service";
 import { ContactsService } from "@/src/services/contacts.service";
+import { useSession } from "../../providers/E2EProvider";
 import FriendRequestsModal from "../../modals/FriendRequestsModal";
 import MessageListModal from "../../modals/MessageListModal";
 import SearchModal from "../../modals/SearchModal";
@@ -29,6 +29,7 @@ type View = "chat" | "group" | "requests" | "starred" | "search";
 export default function ChatSidebar() {
   const [view, setView] = useState<View>();
   const close = () => setView(undefined);
+  const { messenger } = useSession();
   const chats = useChats();
   const requests = useQuery({
     queryKey: ["friend-requests"],
@@ -36,7 +37,8 @@ export default function ChatSidebar() {
   });
   const starred = useQuery({
     queryKey: ["starred"],
-    queryFn: ChatsService.starred,
+    queryFn: () => messenger.starred(),
+    networkMode: "always",
     enabled: view === "starred",
   });
   const pending = requests.data?.length ?? 0;

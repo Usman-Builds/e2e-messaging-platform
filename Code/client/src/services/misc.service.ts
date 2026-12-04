@@ -1,15 +1,7 @@
 import apiClient from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
-import type { IdentityBackup } from "../lib/crypto";
+import type { SealedStory } from "../lib/messaging/stories";
 import type { AppNotification, Call, CallRecord, Story } from "../types/api";
-
-export const KeysService = {
-  mine: async (): Promise<
-    IdentityBackup | { [K in keyof IdentityBackup]: null }
-  > => (await apiClient.get(ENDPOINTS.KEYS.ME)).data,
-  save: async (backup: IdentityBackup) =>
-    apiClient.put(ENDPOINTS.KEYS.ME, backup),
-};
 
 export const NotificationsService = {
   list: async (): Promise<{ items: AppNotification[]; unread: number }> =>
@@ -27,12 +19,9 @@ export const NotificationsService = {
 export const StatusService = {
   list: async (): Promise<Story[]> =>
     (await apiClient.get(ENDPOINTS.STATUS.ROOT)).data,
-  create: async (body: {
-    ciphertext: string;
-    iv: string;
-    mediaId?: string;
-    keys: { userId: number; wrappedKey: string; iv: string }[];
-  }) => apiClient.post(ENDPOINTS.STATUS.ROOT, body),
+  create: async (
+    body: SealedStory & { keys: { userId: number; wrappedKey: string }[] },
+  ) => apiClient.post(ENDPOINTS.STATUS.ROOT, body),
   view: async (id: number) => apiClient.post(ENDPOINTS.STATUS.VIEW(id)),
   remove: async (id: number) => apiClient.delete(ENDPOINTS.STATUS.ONE(id)),
 };

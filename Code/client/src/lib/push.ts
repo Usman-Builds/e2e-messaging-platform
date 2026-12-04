@@ -1,5 +1,5 @@
 import { NotificationsService } from "../services/misc.service";
-import { fromBase64 } from "./crypto";
+import { unbase64 } from "./mls/encoding";
 
 export const pushSupported = () =>
   typeof window !== "undefined" &&
@@ -32,7 +32,7 @@ export async function enablePush() {
   const base64 = publicKey.replace(/-/g, "+").replace(/_/g, "/");
   const created = await registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: fromBase64(
+    applicationServerKey: unbase64(
       base64.padEnd(Math.ceil(base64.length / 4) * 4, "="),
     ),
   });

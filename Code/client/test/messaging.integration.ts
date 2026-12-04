@@ -1,0 +1,306 @@
+/**
+ * Drives the messaging engine against a running API. It creates accounts, so
+ * point it at a throwaway database:
+ *   PRIVY_TEST_API=http://localhost:4066 node --test test/messaging.integration.ts
+ */
+import assert from "node:assert/strict";
+import { before, test } from "node:test";
+import type { DeliveryApi } from "../src/lib/messaging/api.ts";
+import { Messenger, WaitingError } from "../src/lib/messaging/engine.ts";
+import { serverApi, type Request, type ServerApi } from "../src/lib/messaging/http.ts";
+import { createIdentity, recoverIdentity, type Device } from "../src/lib/messaging/setup.ts";
+import { importVaultKey, memoryStore, newVaultKey, Vault } from "../src/lib/messaging/vault.ts";
+import { createKeyPackage, createDevice } from "../src/lib/mls/conversation.ts";
+import { createAccountKey } from "../src/lib/mls/identity.ts";
+
+const BASE = process.env.PRIVY_TEST_API ?? "http://localhost:4066";
+const RUN = Date.now().toString(36).slice(-6);
+const PASSPHRASE = "correct horse battery";
+const CHEAP = { m: 1024, t: 1, p: 1 };
+
+const http = (token?: string): Request =>
+  async <T>(method: string, path: string, body?: unknown) => {
+    const res = await fetch(BASE + path, {
+      method: method.toUpperCase(),
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => undefined);
+    if (!res.ok) {
+      throw Object.assign(new Error(`${method} ${path}: ${data?.message}`), {
+        status: res.status,
+      });
+    }
+    return data as T;
+  };
+
+interface Person {
+  id: number;
+  email: string;
+  username: string;
+  token: string;
+  request: Request;
+}
+
+async function account(name: string): Promise<Person> {
+  const email = `${name}-${RUN}@example.com`;
+  const username = `${name}_${RUN}`;
+  const made = await http()<{ accessToken: string; user: { id: number } }>(
+    "post",
+    "/auth/register",
+    { name, email, password: "password123" },
+  );
+  const request = http(made.accessToken);
+  await request("post", "/users/username", { username });
+  return { id: made.user.id, email, username, token: made.accessToken, request };
+}
+
+async function befriend(a: Person, b: Person) {
+  await a.request("post", "/contacts", { username: b.username });
+  await b.request("post", "/contacts", { username: a.username });
+}
+
+async function client(
+  person: Person,
+  make: (api: ServerApi) => Promise<Device>,
+  wrap: (api: DeliveryApi) => DeliveryApi = (api) => api,
+  request = person.request,
+) {
+  const api = serverApi(request);
+  const device = await make(api);
+  const vault = new Vault(memoryStore(), await importVaultKey(newVaultKey()));
+  const errors: unknown[] = [];
+  const messenger = new Messenger(wrap(api.delivery), vault, device, {
+    onError: (e) => errors.push(e),
+  });
+  await messenger.start("test device");
+  return { person, api, vault, messenger, errors };
+}
+
+const fresh = (person: Person, wrap?: (api: DeliveryApi) => DeliveryApi) =>
+  client(person, (api) => createIdentity(api, person.id, PASSPHRASE, CHEAP), wrap);
+
+/** Another sign-in of the same person, recovering the account key. */
+async function secondDevice(person: Person) {
+  const session = await http()<{ accessToken: string }>("post", "/auth/login", {
+    email: person.email,
+    password: "password123",
+  });
+  return client(
+    person,
+    async (api) => recoverIdentity(await api.identity(), person.id, PASSPHRASE),
+    undefined,
+    http(session.accessToken),
+  );
+}
+
+type Client = Awaited<ReturnType<typeof fresh>>;
+
+const texts = async (c: Client, chat: number) =>
+  (await c.messenger.messages(chat))
+    .filter((m) => !m.notice && !m.deleted && m.status === "sent")
+    .map((m) => m.content.text);
+const say = (c: Client, chat: number, text: string) =>
+  c.messenger.send(chat, { type: "TEXT", content: { text } });
+
+let ann: Person, bob: Person, cat: Person, dan: Person, eve: Person;
+let a: Client, b: Client, c: Client, d: Client;
+let direct: number;
+let group: number;
+
+before(async () => {
+  [ann, bob, cat, dan, eve] = await Promise.all(
+    ["ann", "bob", "cat", "dan", "eve"].map(account),
+  );
+  for (const other of [bob, cat, dan, eve]) await befriend(ann, other);
+  await befriend(bob, cat);
+  [a, b, c, d] = await Promise.all([ann, bob, cat, dan].map((p) => fresh(p)));
+  direct = (await ann.request<{ id: number }>("post", "/chats", { userId: bob.id })).id;
+});
+
+test("a first message creates the group and arrives", async () => {
+  await say(a, direct, "hello bob");
+  await b.messenger.sync();
+  assert.deepEqual(await texts(b, direct), ["hello bob"]);
+  const [received] = (await b.messenger.messages(direct)).filter((m) => !m.notice);
+  assert.equal(received.senderId, ann.id);
+  assert.equal((await b.messenger.summary(direct)).unread, 1);
+  await b.messenger.markRead(direct, true);
+  await a.messenger.sync();
+  const [sent] = await a.messenger.messages(direct);
+  assert.equal(sent.status, "sent");
+  assert.ok(sent.receipts[0].deliveredAt && sent.receipts[0].readAt);
+});
+
+test("replies, reactions, pins and deletion travel inside the encryption", async () => {
+  const [first] = await b.messenger.messages(direct).then((l) => l.filter((m) => !m.notice));
+  await b.messenger.send(direct, { type: "TEXT", content: { text: "hi ann" }, replyTo: first.id });
+  await b.messenger.react(direct, first.id, "👍", true);
+  await b.messenger.pin(direct, first.id, true);
+  await a.messenger.sync();
+  let list = (await a.messenger.messages(direct)).filter((m) => !m.notice);
+  assert.equal(list[1].replyTo?.content.text, "hello bob");
+  assert.deepEqual(list[0].reactions, [{ userId: bob.id, emoji: "👍" }]);
+  assert.equal(list[0].pinned, true);
+  await a.messenger.deleteForEveryone(direct, first.id);
+  await b.messenger.sync();
+  list = (await b.messenger.messages(direct)).filter((m) => !m.notice);
+  assert.equal(list[0].deleted, true);
+  assert.deepEqual(list[1].replyTo?.content, {});
+  assert.equal((await b.messenger.search([direct], "hello")).length, 0);
+});
+
+test("groups: newcomers see only what follows, leavers see nothing after", async () => {
+  group = (await ann.request<{ id: number }>("post", "/groups", { name: "g", memberIds: [bob.id, cat.id] })).id;
+  await a.messenger.establish(group);
+  await say(a, group, "founders only");
+  await Promise.all([b, c].map((x) => x.messenger.sync()));
+  assert.deepEqual(await texts(c, group), ["founders only"]);
+
+  await ann.request("post", `/groups/${group}/participants`, { userId: dan.id });
+  await a.messenger.establish(group, [dan.id]);
+  await say(b, group, "welcome dan");
+  await Promise.all([a, c, d].map((x) => x.messenger.sync()));
+  assert.deepEqual(await texts(d, group), ["welcome dan"]);
+  assert.deepEqual(await texts(c, group), ["founders only", "welcome dan"]);
+  const added = (await c.messenger.messages(group)).find((m) => m.notice?.kind === "added");
+  assert.deepEqual(added?.notice, { kind: "added", by: ann.id, users: [dan.id] });
+
+  await ann.request("delete", `/groups/${group}/participants/${cat.id}`);
+  await say(d, group, "cat is gone");
+  await Promise.all([a, b, c].map((x) => x.messenger.sync()));
+  assert.deepEqual(await texts(b, group), ["founders only", "welcome dan", "cat is gone"]);
+  assert.deepEqual(await texts(c, group), ["founders only", "welcome dan"]);
+  assert.deepEqual((await a.messenger.roster(group))?.users.sort(), [ann.id, bob.id, dan.id].sort());
+});
+
+test("people writing at once all get through", async () => {
+  await Promise.all([say(a, group, "one"), say(b, group, "two"), say(d, group, "three")]);
+  for (const x of [a, b, d]) await x.messenger.sync();
+  for (const x of [a, b, d]) {
+    assert.deepEqual((await texts(x, group)).slice(-3).sort(), ["one", "three", "two"]);
+  }
+  assert.deepEqual(await texts(a, group), await texts(b, group));
+});
+
+test("a second device is added and both receive", async () => {
+  const phone = await secondDevice(ann);
+  await b.messenger.reconcile(direct);
+  await phone.messenger.sync();
+  await say(b, direct, "to both of yours");
+  await say(phone, direct, "from the phone");
+  await a.messenger.sync();
+  await b.messenger.sync();
+  await phone.messenger.sync();
+  assert.deepEqual(await texts(phone, direct), ["to both of yours", "from the phone"]);
+  assert.deepEqual((await texts(a, direct)).slice(-2), ["to both of yours", "from the phone"]);
+  const notice = (await b.messenger.messages(direct)).find((m) => m.notice?.kind === "added" || m.notice?.kind === "device-added");
+  assert.ok(notice);
+
+  await a.api.removeDevice(phone.messenger.device.deviceId);
+  await say(b, direct, "phone is revoked");
+  await a.messenger.sync();
+  assert.equal((await texts(a, direct)).at(-1), "phone is revoked");
+  assert.equal((await b.messenger.roster(direct))?.devices.length, 2);
+});
+
+test("a server cannot slip in a member or a device", async () => {
+  const outsider = await fresh(eve);
+  const forged = await createDevice(createAccountKey(), bob.id);
+  const forgedPackage = (await createKeyPackage(forged)).publicPackage;
+  const realPackage = (await createKeyPackage(outsider.messenger.device)).publicPackage;
+  // a lying server: it announces eve's device as bob's, and one it made itself
+  const lies = new Map([
+    ["ghost-as-bob-000000000", realPackage],
+    [forged.deviceId, forgedPackage],
+  ]);
+  const honest = a.api.delivery;
+  const lying: DeliveryApi = {
+    ...honest,
+    state: async (id) => {
+      const s = await honest.state(id);
+      return { ...s, missing: [...s.missing, ...[...lies.keys()].map((deviceId) => ({ deviceId, userId: bob.id }))] };
+    },
+    claim: async (id, ids) => [
+      ...(ids.some((i) => !lies.has(i)) ? await honest.claim(id, ids.filter((i) => !lies.has(i))) : []),
+      ...ids.filter((i) => lies.has(i)).map((deviceId) => ({ deviceId, userId: bob.id, keyPackage: lies.get(deviceId)! })),
+    ],
+  };
+  const errors: unknown[] = [];
+  const victim = new Messenger(lying, a.vault, a.messenger.device, { onError: (e) => errors.push(e) });
+  await victim.send(direct, { type: "TEXT", content: { text: "just us" } });
+  const roster = await victim.roster(direct);
+  assert.deepEqual(roster?.users.sort(), [ann.id, bob.id].sort());
+  assert.equal(roster?.devices.length, 2);
+  assert.ok(errors.length >= 2);
+  await b.messenger.sync();
+  assert.equal((await texts(b, direct)).at(-1), "just us");
+});
+
+test("call set-up is readable only by members, and both see the same code", async () => {
+  await a.messenger.sync();
+  await b.messenger.sync();
+  const sealed = await a.messenger.sealSignal(direct, "call|1", { sdp: "offer" });
+  assert.deepEqual(await b.messenger.openSignal(direct, "call|1", sealed), { sdp: "offer" });
+  await assert.rejects(b.messenger.openSignal(direct, "call|2", sealed));
+  const mine = await a.messenger.callCode(direct, 1, ["AA", "BB"]);
+  assert.equal(await b.messenger.callCode(direct, 1, ["BB", "AA"]), mine);
+  assert.notEqual(await b.messenger.callCode(direct, 1, ["BB", "XX"]), mine);
+});
+
+test("scheduled messages leave when due", async () => {
+  await a.messenger.send(direct, {
+    type: "TEXT",
+    content: { text: "later" },
+    scheduledFor: new Date(Date.now() + 300).toISOString(),
+  });
+  assert.equal((await a.messenger.scheduled(direct)).length, 1);
+  await a.messenger.sendDue();
+  assert.equal((await a.messenger.scheduled(direct)).length, 1);
+  await new Promise((r) => setTimeout(r, 400));
+  await a.messenger.sendDue();
+  await b.messenger.sync();
+  assert.equal((await texts(b, direct)).at(-1), "later");
+});
+
+test("a contact who resets their key triggers a warning", async () => {
+  const reset = await fresh(bob);
+  await say(a, direct, "after your reset");
+  await reset.messenger.sync();
+  assert.deepEqual(await texts(reset, direct), ["after your reset"]);
+  const [warning] = await a.messenger.trust.warnings([bob.id]);
+  assert.ok(warning.previous);
+  await a.messenger.trust.accept(bob.id);
+  assert.deepEqual(await a.messenger.trust.warnings([bob.id]), []);
+
+  // once verified, a change is refused until approved
+  await a.messenger.trust.verify(bob.id, true);
+  const again = await fresh(bob);
+  await assert.rejects(say(a, direct, "held back"));
+  const [refused] = await a.messenger.trust.warnings([bob.id]);
+  assert.ok(refused.refused);
+  await a.messenger.trust.accept(bob.id);
+  await say(a, direct, "approved");
+  await again.messenger.sync();
+  assert.deepEqual(await texts(again, direct), ["approved"]);
+  b = again;
+});
+
+test("a device that lost its group is added again", async () => {
+  await b.vault.delete("group", direct);
+  await assert.rejects(say(b, direct, "lost"), WaitingError);
+  await a.messenger.reconcile(direct);
+  await say(b, direct, "back");
+  await a.messenger.sync();
+  assert.equal((await texts(a, direct)).at(-1), "back");
+});
+
+test("delivered ciphertext does not stay on the server", async () => {
+  for (const x of [a, b]) await x.messenger.sync();
+  for (const x of [a, b]) await x.messenger.sync();
+  const { deliveries } = await a.api.delivery.sync();
+  assert.deepEqual(deliveries.filter((m) => m.chatId === direct), []);
+});

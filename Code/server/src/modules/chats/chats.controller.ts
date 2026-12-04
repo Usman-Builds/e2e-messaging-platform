@@ -1,32 +1,21 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   Param,
   ParseIntPipe,
   Post,
   Put,
-  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ChatsService } from './chats.service';
-import {
-  ArchiveDto,
-  EphemeralDto,
-  ForwardDto,
-  MuteDto,
-  OpenChatDto,
-  PinDto,
-  ReactionDto,
-  ScheduleMessageDto,
-  SendMessageDto,
-} from './dto';
-import { MessagesService } from './messages.service';
+import { ArchiveDto, EphemeralDto, MuteDto, OpenChatDto, PinDto } from './dto';
+import { MembershipService } from './membership.service';
 
 const Id = (name: string) => Param(name, ParseIntPipe);
 
@@ -35,7 +24,8 @@ const Id = (name: string) => Param(name, ParseIntPipe);
 export class ChatsController {
   constructor(
     private readonly chats: ChatsService,
-    private readonly messages: MessagesService,
+    private readonly membership: MembershipService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   @Get()
@@ -53,103 +43,13 @@ export class ChatsController {
     return this.chats.get(user.id, id);
   }
 
-  @Get(':id/messages')
-  history(
-    @CurrentUser() user: AuthUser,
-    @Id('id') id: number,
-    @Query('before') before?: string,
-    @Query('take') take?: string,
-  ) {
-    return this.messages.list(
-      user.id,
-      id,
-      Number(before) || undefined,
-      Number(take) || undefined,
-    );
-  }
-
-  @Post(':id/messages')
-  send(
-    @CurrentUser() user: AuthUser,
-    @Id('id') id: number,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.messages.send(user.id, id, dto);
-  }
-
-  @Delete(':chatId/messages/:msgId')
-  remove(
-    @CurrentUser() user: AuthUser,
-    @Id('chatId') chatId: number,
-    @Id('msgId') msgId: number,
-    @Query('scope') scope = 'me',
-  ) {
-    return this.messages.remove(user.id, chatId, msgId, scope);
-  }
-
-  @Post(':chatId/messages/:msgId/reaction')
-  react(
-    @CurrentUser() user: AuthUser,
-    @Id('chatId') chatId: number,
-    @Id('msgId') msgId: number,
-    @Body() dto: ReactionDto,
-  ) {
-    return this.messages.react(user.id, chatId, msgId, dto.emoji, true);
-  }
-
-  @Delete(':chatId/messages/:msgId/reaction')
-  unreact(
-    @CurrentUser() user: AuthUser,
-    @Id('chatId') chatId: number,
-    @Id('msgId') msgId: number,
-    @Body() dto: ReactionDto,
-  ) {
-    return this.messages.react(user.id, chatId, msgId, dto.emoji, false);
-  }
-
-  @Post(':chatId/messages/:msgId/forward')
-  forward(
-    @CurrentUser() user: AuthUser,
-    @Id('chatId') chatId: number,
-    @Id('msgId') msgId: number,
-    @Body() dto: ForwardDto,
-  ) {
-    return this.messages.forward(user.id, chatId, msgId, dto);
-  }
-
-  @Post(':chatId/messages/:msgId/reply')
-  reply(
-    @CurrentUser() user: AuthUser,
-    @Id('chatId') chatId: number,
-    @Id('msgId') msgId: number,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.messages.send(user.id, chatId, { ...dto, replyToId: msgId });
-  }
-
+  /** Clears this chat's notifications. Read state itself stays on devices. */
   @Post(':id/read')
   @HttpCode(200)
-  read(@CurrentUser() user: AuthUser, @Id('id') id: number) {
-    return this.messages.markRead(user.id, id);
-  }
-
-  @Get(':id/pins')
-  pins(@CurrentUser() user: AuthUser, @Id('id') id: number) {
-    return this.messages.pins(user.id, id);
-  }
-
-  @Post(':id/schedule')
-  schedule(
-    @CurrentUser() user: AuthUser,
-    @Id('id') id: number,
-    @Body() { scheduledFor, ...dto }: ScheduleMessageDto,
-  ) {
-    return this.messages.send(user.id, id, dto, { scheduledFor });
-  }
-
-  @Get(':id/schedule')
-  scheduled(@CurrentUser() user: AuthUser, @Id('id') id: number) {
-    return this.messages.scheduled(user.id, id);
+  async read(@CurrentUser() user: AuthUser, @Id('id') id: number) {
+    await this.membership.require(user.id, id);
+    await this.notifications.markChatRead(user.id, id);
+    return { read: true };
   }
 
   @Post(':id/archive')

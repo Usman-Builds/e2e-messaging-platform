@@ -7,11 +7,13 @@ import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { downloadDecrypted, saveBlob } from "@/src/lib/media";
 import type { Attachment as File, MessageType } from "@/src/types/api";
+import { useSession } from "../../providers/E2EProvider";
 
 function useBlobUrl(file: File, variant: "file" | "preview", enabled: boolean) {
+  const { me } = useSession();
   const blob = useQuery({
     queryKey: ["media", file.mediaId, variant],
-    queryFn: () => downloadDecrypted(file, variant),
+    queryFn: () => downloadDecrypted(me.id, file, variant),
     enabled,
     staleTime: Infinity,
     gcTime: 60_000,
@@ -36,6 +38,7 @@ export default function Attachment({
   file: File;
   type: MessageType;
 }) {
+  const { me } = useSession();
   const isImage = type === "IMAGE";
   const [play, setPlay] = useState(false);
   const playable = type === "VIDEO" || type === "AUDIO";
@@ -47,7 +50,7 @@ export default function Attachment({
 
   const download = async () => {
     try {
-      saveBlob(await downloadDecrypted(file), file.name);
+      saveBlob(await downloadDecrypted(me.id, file), file.name);
     } catch (err) {
       toast.error(errorMessage(err, "Could not download"));
     }

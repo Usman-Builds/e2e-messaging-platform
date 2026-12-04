@@ -15,6 +15,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { ChatsModule } from '../chats/chats.module';
+import { MediaModule } from '../media/media.module';
 import { DeliveryService } from './delivery.service';
 import { DevicesService } from './devices.service';
 import {
@@ -112,6 +113,15 @@ class MlsController {
     return this.delivery.send(user, chatId, dto);
   }
 
+  @Delete('chats/:chatId/media/:mediaId')
+  releaseMedia(
+    @CurrentUser() user: AuthUser,
+    @ChatId() chatId: number,
+    @Param('mediaId') mediaId: string,
+  ) {
+    return this.delivery.releaseMedia(user, chatId, mediaId);
+  }
+
   @Get('sync')
   sync(@CurrentUser() user: AuthUser) {
     return this.delivery.sync(user);
@@ -125,7 +135,7 @@ class MlsController {
 }
 
 @Module({
-  imports: [ChatsModule],
+  imports: [ChatsModule, MediaModule],
   controllers: [MlsController],
   providers: [DevicesService, DeliveryService],
   exports: [DevicesService, DeliveryService],

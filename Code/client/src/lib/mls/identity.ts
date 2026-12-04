@@ -30,6 +30,11 @@ export interface DeviceCertificate extends DeviceId {
 export interface PinStore {
   get(userId: number): Promise<string | undefined>;
   set(userId: number, accountKey: string): Promise<void>;
+  /**
+   * Called when a user presents a different key. Resolving to true accepts it
+   * (after recording a warning); otherwise the device is refused.
+   */
+  changed?(userId: number, accountKey: string): Promise<boolean>;
 }
 
 export class IdentityChangedError extends Error {
@@ -126,7 +131,10 @@ export function authenticator(pins: PinStore) {
     const pinned = await pins.get(certificate.userId);
     if (pinned === undefined) {
       await pins.set(certificate.userId, certificate.accountKey);
-    } else if (pinned !== certificate.accountKey) {
+    } else if (
+      pinned !== certificate.accountKey &&
+      !(await pins.changed?.(certificate.userId, certificate.accountKey))
+    ) {
       throw new IdentityChangedError(certificate.userId, certificate.accountKey);
     }
   };

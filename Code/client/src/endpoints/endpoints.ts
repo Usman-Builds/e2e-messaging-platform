@@ -35,32 +35,8 @@ export const ENDPOINTS = {
   CHATS: {
     ROOT: "/chats",
     ONE: (id: Id) => `/chats/${id}`,
-    MESSAGES: (id: Id) => `/chats/${id}/messages`,
-    MESSAGE: (id: Id, msg: Id) => `/chats/${id}/messages/${msg}`,
-    REACTION: (id: Id, msg: Id) => `/chats/${id}/messages/${msg}/reaction`,
-    FORWARD: (id: Id, msg: Id) => `/chats/${id}/messages/${msg}/forward`,
-    ACTION: (
-      id: Id,
-      action:
-        | "read"
-        | "pins"
-        | "schedule"
-        | "archive"
-        | "pin"
-        | "mute"
-        | "ephemeral",
-    ) => `/chats/${id}/${action}`,
-  },
-  MESSAGES: {
-    STARRED: "/messages/starred",
-    PIN: (id: Id) => `/messages/${id}/pin`,
-    STAR: (id: Id) => `/messages/${id}/star`,
-  },
-  KEYS: {
-    ME: "/keys/me",
-    CHAT: (id: Id) => `/key-exchange/${id}`,
-    EXCHANGE: (step: "initiate" | "rotate" | "confirm") =>
-      `/key-exchange/${step}`,
+    ACTION: (id: Id, action: "read" | "archive" | "pin" | "mute" | "ephemeral") =>
+      `/chats/${id}/${action}`,
   },
   MEDIA: {
     UPLOAD: "/media/upload",

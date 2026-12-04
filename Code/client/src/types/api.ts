@@ -4,7 +4,10 @@ export interface UserView {
   username: string | null;
   avatar: string | null;
   status: string | null;
-  publicKey: string | null;
+  /** the account identity key, and the status key it signed */
+  identityKey: string | null;
+  storyKey: string | null;
+  storyKeySignature: string | null;
   online: boolean;
   lastSeenAt: string | null;
 }
@@ -39,89 +42,34 @@ export interface Contact extends UserView {
   favorite: boolean;
 }
 
-export type MessageType =
-  | "TEXT"
-  | "IMAGE"
-  | "VIDEO"
-  | "FILE"
-  | "AUDIO"
-  | "SYSTEM";
-
-export interface Sealed {
-  ciphertext: string | null;
-  iv: string | null;
-  keyVersion: number;
-}
-
-export interface Message extends Sealed {
-  id: number;
-  chatId: number;
-  senderId: number;
-  type: MessageType;
-  replyTo: (Sealed & { id: number; senderId: number; type: MessageType }) | null;
-  forwarded: boolean;
-  scheduledFor: string | null;
-  sentAt: string | null;
-  expiresAt: string | null;
-  createdAt: string;
-  deleted: boolean;
-  pinned: boolean;
-  starred: boolean;
-  mediaIds: string[];
-  reactions: { userId: number; emoji: string }[];
-  receipts: {
-    userId: number;
-    deliveredAt: string | null;
-    readAt: string | null;
-  }[];
-}
+export type {
+  Attachment,
+  Content,
+  Message,
+  MessageType,
+} from "../lib/messaging/types";
+import type { Message } from "../lib/messaging/types";
 
 export type Role = "OWNER" | "ADMIN" | "MEMBER";
 
-export interface Chat {
+/** A chat as the server describes it. */
+export interface ServerChat {
   id: number;
   type: "DIRECT" | "GROUP";
   name: string | null;
   description: string | null;
   avatar: string | null;
-  currentKeyVersion: number;
-  needsRekey: boolean;
   disappearingSeconds: number | null;
   createdAt: string;
+  activityAt: string;
   me: { role: Role; muted: boolean; pinned: boolean; archived: boolean };
   participants: { role: Role; user: UserView }[];
+}
+
+/** With what only this device knows. */
+export interface Chat extends ServerChat {
   lastMessage: Message | null;
   unreadCount: number;
-}
-
-export interface ChatKeys {
-  conversationId: number;
-  currentVersion: number;
-  needsRekey: boolean;
-  keys: {
-    version: number;
-    wrappedKey: string;
-    iv: string;
-    wrapperPublicKey: string;
-    confirmedAt: string | null;
-  }[];
-  members: { userId: number; publicKey: string | null }[];
-}
-
-export interface Attachment {
-  mediaId: string;
-  key: string;
-  iv: string;
-  previewIv?: string;
-  name: string;
-  mime: string;
-  size: number;
-}
-
-/** The plaintext inside a message ciphertext. */
-export interface Content {
-  text?: string;
-  files?: Attachment[];
 }
 
 export interface FriendRequest {
@@ -161,10 +109,11 @@ export interface Story {
   user: UserView;
   ciphertext: string;
   iv: string;
+  signature: string;
   mediaId: string | null;
   createdAt: string;
   expiresAt: string;
-  key: { wrappedKey: string; iv: string; wrapperPublicKey: string };
+  key: { wrappedKey: string };
   viewed: boolean;
   views: { userId: number; viewedAt: string }[];
 }

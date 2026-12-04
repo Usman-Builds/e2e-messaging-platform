@@ -5,40 +5,60 @@ import {
   createContext,
   FormEvent,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
-import { errorMessage } from "@/src/endpoints/api";
-import { ChatKeyring } from "@/src/lib/chatKeys";
+import apiClient, { errorMessage } from "@/src/endpoints/api";
+import { httpStatus } from "@/src/lib/messaging/api";
 import {
-  createIdentity,
-  type Identity,
-  type IdentityBackup,
-  unlockIdentity,
-} from "@/src/lib/crypto";
-import { loadIdentity, saveIdentity } from "@/src/lib/keystore";
+  createLocal,
+  crossTabLock,
+  deviceName,
+  type Local,
+  openLocal,
+  unlockLocal,
+  wipeLocal,
+} from "@/src/lib/messaging/browser";
+import { Messenger } from "@/src/lib/messaging/engine";
+import { serverApi, type ServerIdentity } from "@/src/lib/messaging/http";
+import { createIdentity, recoverIdentity } from "@/src/lib/messaging/setup";
+import { base64 } from "@/src/lib/mls/encoding";
 import { AuthService } from "@/src/services/auth.service";
-import { KeysService } from "@/src/services/misc.service";
 import type { Me } from "@/src/types/api";
 import Loading from "../ui/Loading";
 
+const server = serverApi(
+  async (method, url, data) =>
+    (await apiClient.request({ method, url, data })).data,
+);
+
 interface Session {
   me: Me;
-  keyring: ChatKeyring;
+  messenger: Messenger;
 }
 
 const SessionContext = createContext<Session | null>(null);
 
-/** Signed-in user and their unlocked keys. Only available inside the app. */
+/** Signed-in user and this device's messenger. Only available inside the app. */
 export function useSession() {
   const session = useContext(SessionContext);
   if (!session) throw new Error("useSession used outside E2EProvider");
   return session;
 }
 
-/** Blocks the app until this device holds the user's private key. */
+async function startMessenger({ vault, device }: Local) {
+  const messenger = new Messenger(server.delivery, vault, device, {
+    lock: crossTabLock(device.userId),
+    onError: (error) => console.warn("Messaging:", error),
+  });
+  await messenger.start(deviceName());
+  return messenger;
+}
+
+/** Blocks the app until this device holds the account key. */
 export default function E2EProvider({
   me,
   children,
@@ -46,34 +66,61 @@ export default function E2EProvider({
   me: Me;
   children: ReactNode;
 }) {
-  const [identity, setIdentity] = useState<Identity>();
-  const [checked, setChecked] = useState(false);
-  const backup = useQuery({
+  const [messenger, setMessenger] = useState<Messenger>();
+  const [locked, setLocked] = useState(false);
+  const [failed, setFailed] = useState("");
+  const identity = useQuery({
     queryKey: ["identity", me.id],
-    queryFn: KeysService.mine,
-    staleTime: 0,
+    queryFn: server.identity,
+    staleTime: Infinity,
     gcTime: 0,
   });
 
-  useEffect(() => {
-    if (!backup.data) return;
-    const publicKey = backup.data.publicKey;
-    void loadIdentity(me.id)
-      .catch(() => undefined)
-      .then((stored) => {
-        // a stored key is stale if the identity was reset elsewhere
-        if (stored && stored.publicKey === publicKey) setIdentity(stored);
-        setChecked(true);
-      });
-  }, [backup.data, me.id]);
-
-  const session = useMemo(
-    () => identity && { me, keyring: new ChatKeyring(me.id, identity) },
-    [identity, me],
+  const start = useCallback(
+    async (local: Local) => {
+      try {
+        setMessenger(await startMessenger(local));
+      } catch (err) {
+        // removed from the account: nothing stored here may be used again
+        if (httpStatus(err) === 403) {
+          await wipeLocal(me.id);
+          setLocked(true);
+        } else {
+          setFailed(errorMessage(err));
+        }
+      }
+    },
+    [me.id],
   );
 
-  if (backup.isError) {
-    return <Loading label="Could not reach the server. Reload to retry." />;
+  const published = identity.data?.identityKey;
+  useEffect(() => {
+    if (published === undefined) return;
+    let cancelled = false;
+    void openLocal(me.id)
+      .catch(() => undefined)
+      .then((local) => {
+        if (cancelled) return;
+        // a device is useless once the account key it belongs to is replaced
+        if (local && base64(local.device.account.publicKey) === published) {
+          return start(local);
+        }
+        setLocked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [published, me.id, start]);
+
+  const session = useMemo(
+    () => messenger && { me, messenger },
+    [messenger, me],
+  );
+
+  if (identity.isError || failed) {
+    return (
+      <Loading label={failed || "Could not reach the server. Reload to retry."} />
+    );
   }
   if (session) {
     return (
@@ -82,33 +129,26 @@ export default function E2EProvider({
       </SessionContext.Provider>
     );
   }
-  if (!backup.data || !checked) return <Loading />;
-  return (
-    <Unlock
-      userId={me.id}
-      backup={
-        backup.data.publicKey ? (backup.data as IdentityBackup) : undefined
-      }
-      onReady={setIdentity}
-    />
-  );
+  if (!identity.data || !locked) return <Loading />;
+  return <Unlock userId={me.id} identity={identity.data} onReady={start} />;
 }
 
 function Unlock({
   userId,
-  backup,
+  identity,
   onReady,
 }: {
   userId: number;
-  backup?: IdentityBackup;
-  onReady: (identity: Identity) => void;
+  identity: ServerIdentity;
+  onReady: (local: Local) => Promise<void>;
 }) {
   const [resetting, setResetting] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const creating = !backup || resetting;
+  const exists = !!identity.identityKey;
+  const creating = !exists || resetting;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -121,18 +161,19 @@ function Unlock({
     }
     setBusy(true);
     try {
-      let identity: Identity;
+      let local: Local;
       if (creating) {
-        const created = await createIdentity(passphrase);
-        await KeysService.save(created.backup);
-        identity = created.identity;
+        local = await createLocal(
+          await createIdentity(server, userId, passphrase),
+        );
       } else {
-        identity = await unlockIdentity(backup, passphrase).catch(() => {
-          throw new Error("Wrong passphrase");
-        });
+        const device = await recoverIdentity(identity, userId, passphrase);
+        // this browser may already hold a device and its messages
+        local =
+          (await unlockLocal(userId, device.account)) ??
+          (await createLocal(device));
       }
-      await saveIdentity(userId, identity);
-      onReady(identity);
+      await onReady(local);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -141,22 +182,19 @@ function Unlock({
 
   return (
     <div className="auth-page">
-      <form
-        onSubmit={submit}
-        className="auth-card"
-      >
+      <form onSubmit={submit} className="auth-card">
         <h1 className="text-xl font-semibold">
           {creating ? "Set up encryption" : "Unlock your messages"}
         </h1>
         <p className="text-sm text-muted">
           {creating
-            ? "Choose an encryption passphrase. It protects your private key and never leaves this device. If you lose it, your old messages cannot be recovered."
-            : "Enter your encryption passphrase to read your messages on this device."}
+            ? "Choose an encryption passphrase. It protects your account key and never leaves this device. If you lose it, nobody can recover it."
+            : "Enter your encryption passphrase to use your account on this device. Messages sent before a device was added do not appear on it."}
         </p>
         {resetting && (
           <p className="text-sm text-red-500">
-            Resetting creates a new key. Messages sent before now will become
-            unreadable for you.
+            Resetting creates a new account key, removes your other devices and
+            warns your contacts.
           </p>
         )}
         <input
@@ -181,7 +219,7 @@ function Unlock({
           {busy ? "Working..." : creating ? "Create keys" : "Unlock"}
         </button>
         <div className="flex justify-between text-sm text-muted">
-          {backup ? (
+          {exists ? (
             <button
               type="button"
               className="underline"

@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { setToken } from "@/src/endpoints/api";
-import { forgetIdentity } from "@/src/lib/keystore";
+import { wipeLocal } from "@/src/lib/messaging/browser";
 import { AuthService } from "@/src/services/auth.service";
 import { UserService } from "@/src/services/user.service";
 import { useSession } from "../../providers/E2EProvider";
@@ -157,8 +157,9 @@ function TwoFactor() {
 function Danger() {
   const { me } = useSession();
 
-  const lock = async () => {
-    await forgetIdentity(me.id);
+  const erase = async () => {
+    if (!confirm("Log out and erase this device's messages and keys?")) return;
+    await wipeLocal(me.id);
     await AuthService.logout();
   };
 
@@ -168,7 +169,7 @@ function Danger() {
     }
     try {
       await UserService.remove();
-      await forgetIdentity(me.id);
+      await wipeLocal(me.id);
       // the session went with the account, so there is nothing to revoke
       setToken(null);
       window.location.assign("/login");
@@ -181,11 +182,11 @@ function Danger() {
     <section className="flex flex-col gap-3 rounded-lg border border-line p-4">
       <h2 className="font-semibold">This device and account</h2>
       <p className="text-sm text-muted">
-        Logging out keeps your private key on this device. Remove it too on a
-        shared computer.
+        Logging out locks the messages on this device until you enter your
+        passphrase again. On a shared computer, erase them instead.
       </p>
-      <button className="btn-ghost self-start" onClick={lock}>
-        Log out and remove my key from this device
+      <button className="btn-ghost self-start" onClick={erase}>
+        Log out and erase this device
       </button>
       <button className="btn-danger self-start" onClick={remove}>
         Delete account

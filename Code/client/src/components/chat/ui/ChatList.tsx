@@ -7,7 +7,7 @@ import { useState } from "react";
 import { FaArchive, FaBellSlash, FaChevronDown, FaThumbtack } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { useChats, useContacts, useContent } from "@/src/hooks/useChats";
+import { useChats, useContacts } from "@/src/hooks/useChats";
 import {
   chatAvatar,
   chatName,
@@ -25,12 +25,11 @@ import SearchInput from "../../ui/SearchInput";
 import Ticks from "../../ui/Ticks";
 
 function ChatRow({ chat }: { chat: Chat }) {
-  const { me } = useSession();
+  const { me, messenger } = useSession();
   const { typing } = useRealtime();
   const client = useQueryClient();
   const active = usePathname() === `/chats/${chat.id}`;
   const last = chat.lastMessage;
-  const content = useContent(chat.id, last);
   const name = chatName(chat, me.id);
   const typers = typing[chat.id]?.length;
   const unread = chat.unreadCount > 0;
@@ -39,9 +38,7 @@ function ChatRow({ chat }: { chat: Chat }) {
   if (typers) summary = "typing...";
   else if (last?.deleted) summary = "🚫 This message was deleted";
   else if (last) {
-    summary = content.isError
-      ? "Encrypted message"
-      : preview(last.type, content.data);
+    summary = preview(last.type, last.content);
     if (chat.type === "GROUP") {
       const sender = chat.participants.find((p) => p.user.id === last.senderId);
       const who =
@@ -78,7 +75,7 @@ function ChatRow({ chat }: { chat: Chat }) {
             <span
               className={`shrink-0 text-xs ${unread ? "font-medium text-badge" : "text-muted"}`}
             >
-              {listTime(last?.sentAt ?? null)}
+              {listTime(last?.createdAt ?? null)}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-muted">
@@ -127,7 +124,12 @@ function ChatRow({ chat }: { chat: Chat }) {
           {unread && (
             <MenuItem
               label="Mark as read"
-              onClick={() => act(() => ChatsService.read(chat.id))}
+              onClick={() =>
+                act(async () => {
+                  await messenger.markRead(chat.id, me.readReciepts);
+                  await ChatsService.read(chat.id);
+                })
+              }
             />
           )}
         </Menu>

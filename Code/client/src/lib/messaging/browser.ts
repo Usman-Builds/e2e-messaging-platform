@@ -1,0 +1,181 @@
+/**
+ * This device's storage in IndexedDB. The key that encrypts it cannot be read
+ * by scripts; logging out discards it, and the passphrase brings it back.
+ */
+import type { Device } from "../mls/conversation.ts";
+import { base64, random, type Bytes } from "../mls/encoding.ts";
+import { vaultWrappingKey } from "./account.ts";
+import {
+  importVaultKey,
+  newVaultKey,
+  type RecordStore,
+  type Sealed,
+  Vault,
+} from "./vault.ts";
+
+const database = (userId: number) => `privy-mls-${userId}`;
+export const fileCache = (userId: number) => `privy-files-${userId}`;
+const CURRENT = "privy-device-user";
+const WRAP_CONTEXT = new TextEncoder().encode("privy:vault-key:v1");
+
+function open(userId: number) {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(database(userId), 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("records");
+      request.result.createObjectStore("meta");
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      // lets another tab delete the database
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
+  });
+}
+
+async function run<T>(
+  userId: number,
+  store: "records" | "meta",
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest<T>,
+) {
+  const db = await open(userId);
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const request = work(tx.objectStore(store));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(request.result);
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function records(userId: number): RecordStore {
+  const range = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}￿`);
+  const write = async (work: (store: IDBObjectStore) => IDBRequest) => {
+    await run(userId, "records", "readwrite", work);
+  };
+  return {
+    get: (name) =>
+      run<Sealed | undefined>(userId, "records", "readonly", (s) => s.get(name)),
+    put: (name, record) => write((s) => s.put(record, name)),
+    delete: (name) => write((s) => s.delete(name)),
+    clear: () => write((s) => s.clear()),
+    list: async (prefix) => {
+      const [keys, values] = await Promise.all([
+        run(userId, "records", "readonly", (s) => s.getAllKeys(range(prefix))),
+        run<Sealed[]>(userId, "records", "readonly", (s) =>
+          s.getAll(range(prefix)),
+        ),
+      ]);
+      return keys.flatMap((key, i): [string, Sealed][] =>
+        values[i] ? [[String(key), values[i]]] : [],
+      );
+    },
+  };
+}
+
+const meta = <T>(userId: number, name: string) =>
+  run<T | undefined>(userId, "meta", "readonly", (s) => s.get(name));
+const setMeta = (userId: number, name: string, value: unknown) =>
+  run(userId, "meta", "readwrite", (s) => s.put(value, name));
+
+export interface Local {
+  vault: Vault;
+  device: Device;
+}
+
+async function load(userId: number, key: CryptoKey): Promise<Local | undefined> {
+  const vault = new Vault(records(userId), key);
+  const device = await vault.get<Device>("self", "device");
+  if (!device) return undefined;
+  localStorage.setItem(CURRENT, String(userId));
+  return { vault, device };
+}
+
+/** The device already unlocked in this browser, if any. */
+export async function openLocal(userId: number) {
+  const key = await meta<CryptoKey>(userId, "key");
+  return key ? load(userId, key) : undefined;
+}
+
+/** Brings back a locked device, with its history, using the account key. */
+export async function unlockLocal(userId: number, account: Device["account"]) {
+  const wrapped = await meta<{ iv: Bytes; data: ArrayBuffer }>(userId, "wrapped");
+  if (!wrapped) return undefined;
+  try {
+    const raw = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: wrapped.iv, additionalData: WRAP_CONTEXT },
+      await vaultWrappingKey(account),
+      wrapped.data,
+    );
+    const key = await importVaultKey(new Uint8Array(raw));
+    await setMeta(userId, "key", key);
+    return await load(userId, key);
+  } catch {
+    // locked under an account key that has since been replaced
+    return undefined;
+  }
+}
+
+/** Starts afresh for a new device, discarding anything stored before. */
+export async function createLocal(device: Device) {
+  const { userId } = device;
+  await wipeLocal(userId);
+  const raw = newVaultKey();
+  const iv = random(12);
+  const data = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: WRAP_CONTEXT },
+    await vaultWrappingKey(device.account),
+    raw,
+  );
+  const key = await importVaultKey(raw);
+  await setMeta(userId, "wrapped", { iv, data });
+  await setMeta(userId, "key", key);
+  await new Vault(records(userId), key).put("self", "device", device);
+  return (await load(userId, key))!;
+}
+
+export async function wipeLocal(userId: number) {
+  await globalThis.caches?.delete(fileCache(userId));
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(database(userId));
+    request.onsuccess = request.onblocked = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/** On logout: what is stored stays unreadable until the passphrase returns. */
+export async function lockCurrent() {
+  const userId = Number(localStorage.getItem(CURRENT));
+  if (userId) await run(userId, "meta", "readwrite", (s) => s.delete("key"));
+}
+
+export const crossTabLock =
+  (userId: number) =>
+  <T>(work: () => Promise<T>): Promise<T> =>
+    navigator.locks.request(`privy-mls-${userId}`, work) as Promise<T>;
+
+export function deviceName() {
+  const agent = navigator.userAgent;
+  const find = (table: [RegExp, string][]) =>
+    table.find(([pattern]) => pattern.test(agent))?.[1];
+  const browser =
+    find([
+      [/Edg\//, "Edge"],
+      [/Firefox\//, "Firefox"],
+      [/Chrome\//, "Chrome"],
+      [/Safari\//, "Safari"],
+    ]) ?? "Browser";
+  const system =
+    find([
+      [/Windows/, "Windows"],
+      [/Android/, "Android"],
+      [/iPhone|iPad/, "iOS"],
+      [/Mac OS/, "macOS"],
+      [/Linux/, "Linux"],
+    ]) ?? "an unknown system";
+  return `${browser} on ${system} (${base64(random(3))})`;
+}

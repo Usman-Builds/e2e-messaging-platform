@@ -3,7 +3,7 @@
 An end-to-end encrypted messaging platform: one-to-one and group chat, encrypted files and voice notes, one-to-one voice and video calls, status stories, contacts, notifications and two-factor authentication.
 
 - `Code/server`: NestJS, Prisma, PostgreSQL, Socket.IO
-- `Code/client`: Next.js, React, TanStack Query, WebCrypto
+- `Code/client`: Next.js, React, TanStack Query, MLS (ts-mls), WebCrypto
 - `Documents`: feature and endpoint specs
 - `docs/PLAN.md`: what was built, where it departs from the spec, and known limits
 
@@ -24,7 +24,7 @@ npm install
 npm run dev                   # http://localhost:3000
 ```
 
-On first sign-in each user chooses an encryption passphrase. It protects their private key and never reaches the server; without it, old messages cannot be read on a new device.
+On first sign-in each user chooses an encryption passphrase. It protects their account key and never reaches the server; without it the account's encryption can only be reset. Messages are kept on devices, not on the server. See `docs/E2EE.md`.
 
 ## Optional services
 

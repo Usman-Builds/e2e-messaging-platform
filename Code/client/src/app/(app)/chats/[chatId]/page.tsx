@@ -11,39 +11,38 @@ import SearchPanel from "@/src/components/chat/ui/SearchPanel";
 import ChatInfoPanel from "@/src/components/modals/ChatInfoPanel";
 import ForwardModal from "@/src/components/modals/ForwardModal";
 import { errorMessage } from "@/src/endpoints/api";
+import { useSession } from "@/src/components/providers/E2EProvider";
 import { useChats } from "@/src/hooks/useChats";
 import { ChatsService } from "@/src/services/chats.service";
-import type { Chat, Content, Message } from "@/src/types/api";
+import type { Chat, Message } from "@/src/types/api";
 
 function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
   const client = useQueryClient();
+  const { me, messenger } = useSession();
   const [replyTo, setReplyTo] = useState<Message>();
   const [panel, setPanel] = useState<"info" | "search">();
   const closePanel = () => setPanel(undefined);
-  const [forwarding, setForwarding] = useState<{
-    message: Message;
-    content: Content;
-  }>();
+  const [forwarding, setForwarding] = useState<Message>();
 
   // mark as read while the chat is actually on screen
   useEffect(() => {
     const read = () => {
       if (document.visibilityState !== "visible" || !chat.unreadCount) return;
-      void ChatsService.read(chat.id).then(() => {
-        void client.invalidateQueries({ queryKey: ["chats"] });
-        void client.invalidateQueries({ queryKey: ["notifications"] });
-      });
+      void messenger
+        .markRead(chat.id, me.readReciepts)
+        .catch((error) => console.warn("Messaging:", error));
+      void ChatsService.read(chat.id).then(() =>
+        client.invalidateQueries({ queryKey: ["notifications"] }),
+      );
     };
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
-  }, [chat.id, chat.unreadCount, client]);
+  }, [chat.id, chat.unreadCount, client, me.readReciepts, messenger]);
 
   const act = async (work: () => Promise<unknown>) => {
     try {
       await work();
-      await client.invalidateQueries({ queryKey: ["messages", chat.id] });
-      await client.invalidateQueries({ queryKey: ["chats"] });
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -51,12 +50,18 @@ function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
 
   const actions: MessageActions = {
     reply: setReplyTo,
-    forward: (message, content) => setForwarding({ message, content }),
+    forward: setForwarding,
     react: (m, emoji, add) =>
-      act(() => ChatsService.react(chat.id, m.id, emoji, add)),
-    pin: (m) => act(() => ChatsService.pinMessage(m.id, !m.pinned)),
-    star: (m) => act(() => ChatsService.starMessage(m.id, !m.starred)),
-    remove: (m, scope) => act(() => ChatsService.remove(chat.id, m.id, scope)),
+      act(() => messenger.react(chat.id, m.id, emoji, add)),
+    pin: (m) => act(() => messenger.pin(chat.id, m.id, !m.pinned)),
+    star: (m) => act(() => messenger.star(chat.id, m.id, !m.starred)),
+    remove: (m, scope) =>
+      act(() =>
+        scope === "me"
+          ? messenger.deleteForMe(chat.id, m.id)
+          : messenger.deleteForEveryone(chat.id, m.id),
+      ),
+    retry: (m) => act(() => messenger.retry(chat.id, m.id)),
   };
 
   return (
@@ -80,7 +85,7 @@ function ChatView({ chat, chats }: { chat: Chat; chats: Chat[] }) {
       {panel === "search" && <SearchPanel chat={chat} onClose={closePanel} />}
       {forwarding && (
         <ForwardModal
-          {...forwarding}
+          message={forwarding}
           chats={chats}
           onClose={() => setForwarding(undefined)}
         />

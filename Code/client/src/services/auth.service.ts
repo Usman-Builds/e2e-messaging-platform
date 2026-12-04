@@ -1,5 +1,6 @@
 import apiClient, { API_URL, setToken } from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
+import { lockCurrent } from "../lib/messaging/browser";
 import type { AuthResult } from "../types/api";
 
 function remember(result: AuthResult) {
@@ -41,6 +42,7 @@ export const AuthService = {
   logout: async () => {
     await apiClient.post(ENDPOINTS.AUTH.LOGOUT).catch(() => undefined);
     setToken(null);
+    await lockCurrent().catch(() => undefined);
     window.location.assign("/login");
   },
 };

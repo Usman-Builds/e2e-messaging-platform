@@ -20,12 +20,12 @@ import {
   tuneOpus,
   videoConstraints,
 } from "@/src/lib/callMedia";
-import { messageContext, decryptJson, encryptJson } from "@/src/lib/crypto";
+import type { SealedSignal } from "@/src/lib/messaging/engine";
 import { chatName } from "@/src/lib/format";
 import { playTone } from "@/src/lib/tones";
 import { ChatsService } from "@/src/services/chats.service";
 import { CallsService } from "@/src/services/misc.service";
-import type { Call, Chat } from "@/src/types/api";
+import type { Call, ServerChat } from "@/src/types/api";
 import { useSession } from "./E2EProvider";
 import { useRealtime } from "./RealtimeProvider";
 import CallScreen, { type CallState } from "../call/CallScreen";
@@ -40,20 +40,31 @@ interface Active {
   name: string;
   state: CallState;
   connectedAt?: number;
+  /** matches on both sides only if nobody sits in the middle */
+  code?: string;
 }
 
 const CallContext = createContext<{
-  start: (chat: Chat, type: "voice" | "video") => void;
+  start: (chat: ServerChat, type: "voice" | "video") => void;
 }>({ start: () => {} });
 
 export const useCalls = () => useContext(CallContext);
 
+const signalContext = (callId: number) => `call:${callId}`;
+
+/** The certificates both ends will use to encrypt the media. */
+const fingerprints = (connection: RTCPeerConnection) =>
+  [connection.localDescription, connection.remoteDescription].map(
+    (d) => d?.sdp.match(/^a=fingerprint:(.+)$/m)?.[1].trim().toLowerCase() ?? "",
+  );
+
 /**
  * WebRTC calls. Media is peer to peer; offers, answers and candidates are
- * encrypted with the chat key so the server cannot substitute its own.
+ * encrypted with a key only the conversation's devices can derive, so the
+ * server cannot substitute its own.
  */
 export default function CallProvider({ children }: { children: ReactNode }) {
-  const { me, keyring } = useSession();
+  const { me, messenger } = useSession();
   const { socket } = useRealtime();
   const client = useQueryClient();
   const [active, setActive] = useState<Active>();
@@ -98,19 +109,14 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const send = useCallback(
     async (call: Call, signal: Signal) => {
-      const chatId = call.conversationId;
-      const keyVersion = await keyring.current(chatId);
-      const sealed = await encryptJson(
-        await keyring.key(chatId, keyVersion),
-        { callId: call.id, signal },
-        messageContext(chatId, keyVersion),
+      const sealed = await messenger.sealSignal(
+        call.conversationId,
+        signalContext(call.id),
+        signal,
       );
-      socket?.emit("call:signal", {
-        callId: call.id,
-        data: { ...sealed, keyVersion },
-      });
+      socket?.emit("call:signal", { callId: call.id, data: sealed });
     },
-    [keyring, socket],
+    [messenger, socket],
   );
 
   /** Everything slow, including the permission prompt, ahead of `connect`. */
@@ -144,6 +150,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
                 connectedAt: a.connectedAt ?? Date.now(),
               },
           );
+          void messenger
+            .callCode(call.conversationId, call.id, fingerprints(connection))
+            .then((code) => setActive((a) => a && { ...a, code }))
+            .catch((err) => console.warn("No call code", err));
         }
         if (connection.connectionState === "failed") {
           toast.error("The call connection failed");
@@ -152,17 +162,18 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       };
       peer.current = connection;
     },
-    [send, hangUp],
+    [send, hangUp, messenger],
   );
 
   const start = useCallback(
-    async (chat: Chat, type: "voice" | "video") => {
+    async (chat: ServerChat, type: "voice" | "video") => {
       if (activeRef.current || starting.current) return;
       starting.current = true;
       let prepared: Awaited<ReturnType<typeof prepare>> | undefined;
       let placed = false;
       try {
-        await keyring.current(chat.id);
+        // fails now, not after ringing, if this chat cannot be encrypted
+        await messenger.establish(chat.id);
         // the other side must not ring until we can take their answer
         prepared = await prepare(type === "video");
         // someone called us while the permission prompt was open
@@ -185,7 +196,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         starting.current = false;
       }
     },
-    [prepare, connect, hangUp, keyring, me.id],
+    [prepare, connect, hangUp, messenger, me.id],
   );
 
   const accept = async () => {
@@ -238,23 +249,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       if (over || elsewhere) cleanup();
     };
 
-    const handle = async (event: {
-      callId: number;
-      data: { ciphertext: string; iv: string; keyVersion: number };
-    }) => {
+    const handle = async (event: { callId: number; data: SealedSignal }) => {
       const current = activeRef.current;
       const connection = peer.current;
       if (!current || !connection || current.call.id !== event.callId) return;
-      const chatId = current.call.conversationId;
-      const { callId, signal } = await decryptJson<{
-        callId: number;
-        signal: Signal;
-      }>(
-        await keyring.key(chatId, event.data.keyVersion),
+      const signal = await messenger.openSignal<Signal>(
+        current.call.conversationId,
+        signalContext(current.call.id),
         event.data,
-        messageContext(chatId, event.data.keyVersion),
       );
-      if (callId !== current.call.id) return;
       const describe = async (kind: "offer" | "answer") => {
         const { type, sdp } = connection.localDescription!;
         await send(current.call, { kind, sdp: { type, sdp: tuneOpus(sdp) } });
@@ -296,7 +299,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:update", updated);
       socket.off("call:signal", signalled);
     };
-  }, [socket, keyring, me.id, send, cleanup]);
+  }, [socket, messenger, me.id, send, cleanup]);
 
   const toggleMute = () => {
     localRef.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
@@ -367,6 +370,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
           state={active.state}
           video={active.call.type === "VIDEO"}
           connectedAt={active.connectedAt}
+          code={active.code}
           local={local}
           remote={remote}
           muted={muted}

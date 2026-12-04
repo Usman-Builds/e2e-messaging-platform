@@ -4,40 +4,35 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { chatAvatar, chatName } from "@/src/lib/format";
-import { ChatsService } from "@/src/services/chats.service";
-import type { Chat, Content, Message } from "@/src/types/api";
+import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Avatar from "../ui/Avatar";
 import Modal from "../ui/Modal";
 
 export default function ForwardModal({
   message,
-  content,
   chats,
   onClose,
 }: {
   message: Message;
-  content: Content;
   chats: Chat[];
   onClose: () => void;
 }) {
-  const { me, keyring } = useSession();
+  const { me, messenger } = useSession();
   const [selected, setSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
   const forward = async () => {
     setBusy(true);
     try {
-      // re-encrypted separately under each target chat's key
-      const targets = [];
+      // encrypted again for each conversation it goes to
       for (const chatId of selected) {
-        targets.push({
-          chatId,
-          ...(await keyring.seal(chatId, content)),
-          mediaIds: content.files?.map((f) => f.mediaId),
+        await messenger.send(chatId, {
+          type: message.type,
+          content: message.content,
+          forwarded: true,
         });
       }
-      await ChatsService.forward(message.chatId, message.id, targets);
       toast.success("Forwarded");
       onClose();
     } catch (err) {

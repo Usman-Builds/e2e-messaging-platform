@@ -1,7 +1,8 @@
 import apiClient from "../endpoints/api";
 import { ENDPOINTS } from "../endpoints/endpoints";
 import type { Attachment, MessageType } from "../types/api";
-import { decryptFile, encryptFile } from "./crypto";
+import { decryptFile, encryptFile } from "./files";
+import { fileCache } from "./messaging/browser";
 
 // must not exceed the server's MAX_UPLOAD_MB
 const MAX_FILE_MB = Number(process.env.NEXT_PUBLIC_MAX_FILE_MB) || 25;
@@ -41,6 +42,7 @@ export async function uploadEncrypted(
   const sealed = await encryptFile(
     await file.arrayBuffer(),
     await thumbnail(file),
+    MAX_FILE_BYTES + 1024,
   );
   const form = new FormData();
   form.append("file", new Blob([sealed.data]), "blob");
@@ -58,20 +60,38 @@ export async function uploadEncrypted(
     name,
     mime: file.type || "application/octet-stream",
     size: file.size,
+    padded: true,
   };
+}
+
+/**
+ * The server keeps uploads for a limited time, so the (still encrypted) bytes
+ * of anything opened here are kept on the device.
+ */
+async function ciphertext(userId: number, path: string) {
+  const cache = await globalThis.caches?.open(fileCache(userId));
+  const hit = await cache?.match(path);
+  if (hit) return hit.arrayBuffer();
+  const { data } = await apiClient.get<ArrayBuffer>(path, {
+    responseType: "arraybuffer",
+    timeout: 120_000,
+  });
+  await cache?.put(path, new Response(data.slice(0))).catch(() => undefined);
+  return data;
 }
 
 /** Types that are safe to render from a blob URL; others download only. */
 const INLINE = /^(image\/(png|jpe?g|gif|webp|avif)|video\/|audio\/)/;
 
 export async function downloadDecrypted(
+  userId: number,
   attachment: Attachment,
   variant: "file" | "preview" = "file",
 ): Promise<Blob> {
   const preview = variant === "preview" && !!attachment.previewIv;
-  const { data } = await apiClient.get<ArrayBuffer>(
+  const data = await ciphertext(
+    userId,
     ENDPOINTS.MEDIA.FILE(attachment.mediaId, preview ? "preview" : "download"),
-    { responseType: "arraybuffer", timeout: 120_000 },
   );
   const plain = await decryptFile(
     data,
