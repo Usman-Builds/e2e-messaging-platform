@@ -12,6 +12,7 @@ import { historyTransfer } from "@/src/lib/media";
 import { server, useSession } from "../../providers/E2EProvider";
 import Modal from "../../ui/Modal";
 import QrScanner from "../../ui/QrScanner";
+import { ask } from "../../ui/Confirm";
 
 function LinkModal({ onClose }: { onClose: () => void }) {
   const { me, messenger } = useSession();
@@ -96,9 +97,13 @@ export default function LinkedDevices() {
   const [linking, setLinking] = useState(false);
 
   const remove = async (device: DeviceInfo) => {
-    const sure = confirm(
-      `Remove ${device.name}? It is signed out and removed from your chats.\n\nIf it was lost or stolen, also change your password and reset your encryption: it held your account key.`,
-    );
+    const sure = await ask({
+      title: `Remove ${device.name}?`,
+      message:
+        "It is signed out and removed from your chats.\n\nIf it was lost or stolen, also change your password and reset your encryption: it held your account key.",
+      action: "Remove",
+      danger: true,
+    });
     if (!sure) return;
     try {
       await server.removeDevice(device.id);
@@ -131,7 +136,7 @@ export default function LinkedDevices() {
           </div>
           {!device.current && (
             <button
-              className="text-xs text-red-500 underline"
+              className="btn-ghost !px-4 !py-1.5 !text-red-500"
               onClick={() => remove(device)}
             >
               Remove

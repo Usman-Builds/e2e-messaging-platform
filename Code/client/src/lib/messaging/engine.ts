@@ -829,15 +829,18 @@ export class Messenger {
     if (!info.moderators.includes(this.me)) {
       throw new Error("Only admins can change group details");
     }
-    const old = await this.details(chatId);
-    const next = cleanDetails({ ...old, ...patch });
-    if (!next.name) throw new Error("A group needs a name");
-    await this.vault.put("details", chatId, {
-      ...next,
-      version: Math.max((old?.version ?? 0) + 1, this.now()),
-      official: true,
-      // stays set until it has gone out
-      share: true,
+    // read and written in one go, or a change made meanwhile would be undone
+    await this.lock(async () => {
+      const old = await this.details(chatId);
+      const next = cleanDetails({ ...old, ...patch });
+      if (!next.name) throw new Error("A group needs a name");
+      await this.vault.put("details", chatId, {
+        ...next,
+        version: Math.max((old?.version ?? 0) + 1, this.now()),
+        official: true,
+        // stays set until it has gone out
+        share: true,
+      });
     });
     this.emit(chatId);
     await this.publishDetails(chatId);
@@ -854,10 +857,12 @@ export class Messenger {
       description,
       avatar,
     });
-    const now = await this.details(chatId);
-    if (now?.version === version) {
-      await this.vault.put("details", chatId, { ...now, share: false });
-    }
+    await this.lock(async () => {
+      const now = await this.details(chatId);
+      if (now?.version === version) {
+        await this.vault.put("details", chatId, { ...now, share: false });
+      }
+    });
   }
 
   /** Tells newly added devices what the groups they joined are called. */

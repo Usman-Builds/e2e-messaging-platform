@@ -80,7 +80,7 @@ export default function NewGroup({
             <label key={c.id} className="row cursor-pointer">
               <input
                 type="checkbox"
-                className="h-4 w-4 accent-[#00a884]"
+                className="check"
                 checked={members.includes(c.id)}
                 onChange={(e) =>
                   setMembers(

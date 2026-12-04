@@ -2,7 +2,12 @@
  * This browser's part in a group call: one connection to the media server, which
  * takes our encrypted frames and sends us everyone else's.
  */
-import { tuneOpus } from "../callMedia";
+import {
+  groupVideoProfile,
+  tuneOpus,
+  tuneSender,
+  type VideoProfile,
+} from "../callMedia";
 import { type Messenger, senderId } from "../messaging/engine";
 import { GroupCallsService } from "../../services/misc.service";
 import type { GroupCall, TrackKind } from "../../types/api";
@@ -14,8 +19,6 @@ import type {
 
 const GATHER_MS = 2000;
 const CONNECT_MS = 20_000;
-/** with many pictures arriving, each is kept small */
-const VIDEO = { width: 640, height: 360, frameRate: 24, bitrate: 500_000 };
 
 export interface Tile {
   userId: number;
@@ -95,6 +98,8 @@ export class GroupCallSession {
   private isConnected = false;
   private closed = false;
   private code?: string;
+  /** the size of picture we are sending now */
+  private profile?: VideoProfile;
   /** whose each incoming track is, by its place in the connection */
   private readonly slots = new Map<string, Slot>();
   private readonly tracks = new Map<string, MediaStreamTrack>();
@@ -201,18 +206,11 @@ export class GroupCallSession {
           direction: "sendonly",
           streams: [this.local],
           ...(kind === "video" && {
-            sendEncodings: [{ maxBitrate: VIDEO.bitrate }],
+            sendEncodings: [{ maxBitrate: this.wanted().bitrate }],
           }),
         });
         // before anything is negotiated, so no frame can leave unsealed
         this.protect(transceiver.sender, { side: "send", kind, slot: "" });
-        if (kind === "video") {
-          void track.applyConstraints({
-            width: { ideal: VIDEO.width },
-            height: { ideal: VIDEO.height },
-            frameRate: { ideal: VIDEO.frameRate },
-          });
-        }
         // the codecs whose frames the clear header bytes are laid out for
         const codec = kind === "video" ? "video/vp8" : "audio/opus";
         transceiver.setCodecPreferences(
@@ -239,6 +237,7 @@ export class GroupCallSession {
       };
       await GroupCallsService.ready(id);
       this.isConnected = true;
+      await this.shape();
       await this.loadKeys();
       await this.receive();
     });
@@ -259,6 +258,32 @@ export class GroupCallSession {
     if (!this.holds(view)) return void this.verify(view);
     this.view = view;
     void this.refresh();
+    if (this.isConnected) void this.shape();
+  }
+
+  private wanted() {
+    return groupVideoProfile(this.view.participants.length - 1);
+  }
+
+  /** Sizes what we send to the number of people receiving it. */
+  async shape(changedDevice = false) {
+    const profile = this.wanted();
+    const same = this.profile?.bitrate === profile.bitrate;
+    if (this.closed || (same && !changedDevice)) return;
+    this.profile = profile;
+    for (const sender of this.connection?.getSenders() ?? []) {
+      if (!sender.track) continue;
+      if (sender.track.kind === "video") {
+        await sender.track
+          .applyConstraints({
+            width: { ideal: profile.width },
+            height: { ideal: profile.height },
+            frameRate: { ideal: profile.frameRate },
+          })
+          .catch((err) => console.warn("Group call:", err));
+      }
+      await tuneSender(sender, profile.bitrate);
+    }
   }
 
   /**

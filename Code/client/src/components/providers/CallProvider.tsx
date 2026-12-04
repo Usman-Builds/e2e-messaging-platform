@@ -15,9 +15,13 @@ import { errorMessage } from "@/src/endpoints/api";
 import {
   audioConstraints,
   capture,
+  describeContent,
+  DIRECT_VIDEO_BITRATE,
+  preferBetterVideo,
   preferRedundantAudio,
   saveDevice,
   tuneOpus,
+  tuneSender,
   videoConstraints,
 } from "@/src/lib/callMedia";
 import type { SealedSignal } from "@/src/lib/messaging/engine";
@@ -31,8 +35,14 @@ import { useRealtime } from "./RealtimeProvider";
 import CallScreen, { type CallState } from "../call/CallScreen";
 import { useGroupCalls } from "./useGroupCalls";
 
+/** a dropped connection gets this long to come back before the call ends */
+const RECOVERY_MS = 25_000;
+/** many drops mend by themselves within this */
+const SETTLE_MS = 4000;
+
 type Signal =
   | { kind: "ready" }
+  | { kind: "restart" }
   | { kind: "offer" | "answer"; sdp: RTCSessionDescriptionInit }
   | { kind: "ice"; candidate: RTCIceCandidateInit };
 
@@ -89,6 +99,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   // signals are handled one at a time, in arrival order
   const queue = useRef(Promise.resolve());
   const starting = useRef(false);
+  const recovery = useRef<{ settle?: number; give?: number }>({});
   const inDirectCall = useCallback(
     () => !!activeRef.current || starting.current,
     [],
@@ -100,7 +111,14 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     activeRef.current = active;
   }, [active]);
 
+  const settled = useCallback(() => {
+    clearTimeout(recovery.current.settle);
+    clearTimeout(recovery.current.give);
+    recovery.current = {};
+  }, []);
+
   const cleanup = useCallback(() => {
+    settled();
     peer.current?.close();
     peer.current = undefined;
     localRef.current?.getTracks().forEach((t) => t.stop());
@@ -113,7 +131,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setMuted(false);
     setCameraOff(false);
     void client.invalidateQueries({ queryKey: ["calls"] });
-  }, [client]);
+  }, [client, settled]);
 
   const hangUp = useCallback(async () => {
     const current = activeRef.current;
@@ -122,6 +140,12 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     const action = current.state === "incoming" ? "reject" : "end";
     await CallsService.act(current.call.id, action).catch(() => undefined);
   }, [cleanup]);
+
+  // the connection's handlers outlive the render that made them
+  const hangUpRef = useRef(hangUp);
+  useEffect(() => {
+    hangUpRef.current = hangUp;
+  }, [hangUp]);
 
   const send = useCallback(
     async (call: Call, signal: Signal) => {
@@ -133,6 +157,39 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       socket?.emit("call:signal", { callId: call.id, data: sealed });
     },
     [messenger, socket],
+  );
+
+  /** Looks for a new network path. Only the caller makes the offer. */
+  const restart = useCallback(
+    async (call: Call) => {
+      const connection = peer.current;
+      if (!connection || activeRef.current?.call.id !== call.id) return;
+      if (call.callerId !== me.id) return send(call, { kind: "restart" });
+      if (connection.signalingState !== "stable") return;
+      await connection.setLocalDescription(
+        await connection.createOffer({ iceRestart: true }),
+      );
+      const { type, sdp } = connection.localDescription!;
+      await send(call, { kind: "offer", sdp: { type, sdp: tuneOpus(sdp) } });
+    },
+    [send, me.id],
+  );
+
+  /** A connected call lost its path, as when Wi-Fi gives way to mobile data. */
+  const recover = useCallback(
+    (call: Call, now: boolean) => {
+      setActive((a) => a && { ...a, state: "reconnecting" });
+      const retry = () =>
+        void restart(call).catch((err) => console.warn("Reconnect", err));
+      recovery.current.give ??= window.setTimeout(() => {
+        toast.error("The call connection was lost");
+        void hangUpRef.current();
+      }, RECOVERY_MS);
+      clearTimeout(recovery.current.settle);
+      if (now) retry();
+      else recovery.current.settle = window.setTimeout(retry, SETTLE_MS);
+    },
+    [restart],
   );
 
   /** Everything slow, including the permission prompt, ahead of `connect`. */
@@ -149,6 +206,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       const connection = new RTCPeerConnection(ice);
       media.getTracks().forEach((t) => connection.addTrack(t, media));
       preferRedundantAudio(connection);
+      preferBetterVideo(connection);
       connection.onicecandidate = (e) => {
         if (e.candidate) {
           void send(call, { kind: "ice", candidate: e.candidate.toJSON() });
@@ -157,6 +215,10 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       connection.ontrack = (e) => setRemote(e.streams[0]);
       connection.onconnectionstatechange = () => {
         if (connection.connectionState === "connected") {
+          settled();
+          connection
+            .getSenders()
+            .forEach((s) => void tuneSender(s, DIRECT_VIDEO_BITRATE));
           setActive(
             (a) =>
               a && {
@@ -171,14 +233,18 @@ export default function CallProvider({ children }: { children: ReactNode }) {
             .then((code) => setActive((a) => a && { ...a, code }))
             .catch((err) => console.warn("No call code", err));
         }
-        if (connection.connectionState === "failed") {
+        const state = connection.connectionState;
+        if (state !== "failed" && state !== "disconnected") return;
+        if (activeRef.current?.connectedAt) {
+          recover(call, state === "failed");
+        } else if (state === "failed") {
           toast.error("The call connection failed");
           void hangUp();
         }
       };
       peer.current = connection;
     },
-    [send, hangUp, messenger],
+    [send, hangUp, messenger, settled, recover],
   );
 
   const start = useCallback(
@@ -284,17 +350,19 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         await describe("offer");
         return;
       }
+      if (signal.kind === "restart") return restart(current.call);
       if (signal.kind === "ice") {
-        if (connection.remoteDescription) {
-          await connection.addIceCandidate(signal.candidate);
-        } else {
-          candidates.current.push(signal.candidate);
-        }
+        // one for a new path can overtake the description that introduces it
+        const early = () => candidates.current.push(signal.candidate);
+        if (!connection.remoteDescription) early();
+        else await connection.addIceCandidate(signal.candidate).catch(early);
         return;
       }
       await connection.setRemoteDescription(signal.sdp);
       for (const c of candidates.current.splice(0)) {
-        await connection.addIceCandidate(c);
+        await connection
+          .addIceCandidate(c)
+          .catch((err) => console.warn("Ignored a network address", err));
       }
       if (signal.kind === "offer") {
         await connection.setLocalDescription(await connection.createAnswer());
@@ -316,7 +384,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:update", updated);
       socket.off("call:signal", signalled);
     };
-  }, [socket, messenger, me.id, send, cleanup, inGroupCall]);
+  }, [socket, messenger, me.id, send, cleanup, inGroupCall, restart]);
 
   const toggleMute = () => {
     localRef.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
@@ -343,6 +411,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         [type]: constraints({ exact: deviceId }),
       });
       const [track] = fresh.getTracks();
+      describeContent(track);
       const old = stream.getTracks().find((t) => t.kind === type);
       const sender = peer.current
         ?.getSenders()
