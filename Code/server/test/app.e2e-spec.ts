@@ -40,6 +40,8 @@ class FakeSfu {
   /** open mids per session */
   open = new Map<string, Set<string>>();
   answers: string[] = [];
+  /** closing never gets an answer, as with a connection already gone */
+  silent = false;
 
   createSession() {
     const id = `session-${++this.sessions}`;
@@ -68,7 +70,7 @@ class FakeSfu {
 
   close(id: string, mids: string[]) {
     mids.forEach((m) => this.open.get(id)?.delete(m));
-    return Promise.resolve();
+    return this.silent ? new Promise<void>(() => {}) : Promise.resolve();
   }
 }
 
@@ -946,6 +948,22 @@ describe('Privy API', () => {
       await calls().sweep(Date.now() + 121 * 60_000);
       expect(flowing()).toBe(0);
       expect(await active(gus)).toEqual([]);
+    });
+
+    it('does not wait on the media server to let people hang up', async () => {
+      const { id } = await start(gus);
+      await take(gus, id);
+      await take(hal, id);
+      await call(gus, id, 'subscribe').expect(200);
+      sfu.silent = true;
+      await call(gus, id, 'leave').expect(204);
+      await call(hal, id, 'leave').expect(204);
+      sfu.silent = false;
+      expect(await active(gus)).toEqual([]);
+      const again = await start(gus, 'VOICE');
+      expect(again).toMatchObject({ type: 'VOICE', participants: [] });
+      expect(again.id).not.toBe(id);
+      await calls().sweep(Date.now() + 61_000);
     });
 
     it('drops those removed from the group, and the vanished', async () => {

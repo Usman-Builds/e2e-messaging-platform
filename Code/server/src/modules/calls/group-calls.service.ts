@@ -88,8 +88,8 @@ export class GroupCallsService {
   }
 
   /**
-   * Changes to one call, and requests to the SFU for its sessions, happen one at
-   * a time. This assumes a single server instance, as the scheduler does.
+   * Changes to one call happen one at a time. This assumes a single server
+   * instance, as the scheduler does.
    */
   private serially<T>(key: string, work: () => Promise<T>): Promise<T> {
     const result = (this.queues.get(key) ?? Promise.resolve()).then(work);
@@ -150,10 +150,17 @@ export class GroupCallsService {
       throw new BadRequestException('Group calls are not set up');
     }
     return this.serially(`chat:${conversationId}`, async () => {
-      const current = await this.prisma.call.findFirst({
-        where: { conversationId, group: true, status: { in: ACTIVE } },
-        include: { members: true },
-      });
+      const ongoing = () =>
+        this.prisma.call.findFirst({
+          where: { conversationId, group: true, status: { in: ACTIVE } },
+          include: { members: true },
+        });
+      let current = await ongoing();
+      if (current) {
+        // someone may be in the middle of hanging up the last place in it
+        await this.serially(`call:${current.id}`, () => Promise.resolve());
+        current = await ongoing();
+      }
       if (current) return this.view(current);
       const ids = await this.membership.memberIds(conversationId);
       if (ids.length < 2) {
@@ -403,19 +410,21 @@ export class GroupCallsService {
 
   /**
    * Takes someone out of the media: nothing more is forwarded to them, and
-   * nothing of theirs to anyone else.
+   * nothing of theirs to anyone else. The SFU is told at once but not waited
+   * for: it is slow to answer about a connection that has already gone, and the
+   * call must not stay occupied meanwhile.
    */
   private async disconnect(call: GroupCall, member: CallMember) {
     const session = member.sfuSession;
     if (session) {
-      await this.sfu.close(
+      void this.sfu.close(
         session,
         [...published(member), ...pulled(member)].map((t) => t.mid),
       );
       for (const other of call.members) {
         const theirs = pulled(other).filter((t) => t.sessionId === session);
         if (!theirs.length || !other.sfuSession) continue;
-        await this.sfu.close(
+        void this.sfu.close(
           other.sfuSession,
           theirs.map((t) => t.mid),
         );

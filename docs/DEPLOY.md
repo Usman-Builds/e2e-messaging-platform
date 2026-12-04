@@ -1,6 +1,6 @@
 # Deploying
 
-Render runs the two apps (`render.yaml`), Neon holds the database, Cloudinary holds encrypted files and Cloudflare provides TURN and the media server for group calls. These steps have not been run against live accounts; free-tier terms change, so check them.
+Render runs the two apps (`render.yaml`), Neon holds the database, Cloudinary holds encrypted files and Cloudflare provides TURN and the media server for group calls. The deployment steps have not been run against live accounts (the call services have, from a local machine); free-tier terms change, so check them.
 
 Read the status in [E2EE.md](E2EE.md) before launching to real users.
 

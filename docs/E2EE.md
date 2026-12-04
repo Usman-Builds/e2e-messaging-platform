@@ -30,7 +30,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 5 | File size padding | Met: padded to size buckets before encryption | |
 | 6 | Call signalling over the encrypted channel | Met | |
 | 6 | Call verification code | Met: four symbols from the MLS exporter and both DTLS fingerprints | |
-| 6 | Group calls the media server cannot read | Met with our own frame format modelled on SFrame, not the RFC 9605 wire format: each frame is encrypted under a per-participant key from the chat's MLS group. Not yet tested against the live media server | |
+| 6 | Group calls the media server cannot read | Met with our own frame format modelled on SFrame, not the RFC 9605 wire format: each frame is encrypted under a per-participant key from the chat's MLS group. Tested through the live media server between browsers on one machine | |
 | 7 | Safety numbers | Met | |
 | 7 | Warning when a contact's key changes | Met | |
 | 7 | QR comparison and marking a contact verified | Met | |

@@ -43,6 +43,7 @@ interface Response {
 @Injectable()
 export class Sfu {
   private readonly logger = new Logger(Sfu.name);
+  private readonly queues = new Map<string, Promise<unknown>>();
 
   constructor(private readonly config: ConfigService) {}
 
@@ -84,6 +85,28 @@ export class Sfu {
     return result;
   }
 
+  /** The SFU takes one change to a session at a time, in the order asked. */
+  private inTurn<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+    const result = (this.queues.get(sessionId) ?? Promise.resolve()).then(work);
+    const settled = result.catch(() => undefined);
+    this.queues.set(sessionId, settled);
+    void settled.then(() => {
+      if (this.queues.get(sessionId) === settled) this.queues.delete(sessionId);
+    });
+    return result;
+  }
+
+  private change(
+    sessionId: string,
+    method: string,
+    action: string,
+    body: object,
+  ) {
+    return this.inTurn(sessionId, () =>
+      this.request(method, `/sessions/${sessionId}/${action}`, body),
+    );
+  }
+
   async createSession() {
     const { sessionId } = await this.request('POST', '/sessions/new');
     if (!sessionId) {
@@ -94,14 +117,10 @@ export class Sfu {
 
   /** Starts sending the tracks the browser offers, and returns the answer. */
   async publish(sessionId: string, offer: string, tracks: LocalTrack[]) {
-    const result = await this.request(
-      'POST',
-      `/sessions/${sessionId}/tracks/new`,
-      {
-        sessionDescription: { type: 'offer', sdp: offer },
-        tracks: tracks.map((t) => ({ location: 'local', ...t })),
-      },
-    );
+    const result = await this.change(sessionId, 'POST', 'tracks/new', {
+      sessionDescription: { type: 'offer', sdp: offer },
+      tracks: tracks.map((t) => ({ location: 'local', ...t })),
+    });
     const answer = result.sessionDescription?.sdp;
     if (!answer || result.tracks?.some((t) => t.errorCode)) {
       throw new ServiceUnavailableException('Your audio or video was refused');
@@ -114,11 +133,9 @@ export class Sfu {
    * and an offer to answer comes with any that could.
    */
   async pull(sessionId: string, wanted: RemoteTrack[]) {
-    const result = await this.request(
-      'POST',
-      `/sessions/${sessionId}/tracks/new`,
-      { tracks: wanted.map((t) => ({ location: 'remote', ...t })) },
-    );
+    const result = await this.change(sessionId, 'POST', 'tracks/new', {
+      tracks: wanted.map((t) => ({ location: 'remote', ...t })),
+    });
     const tracks = (result.tracks ?? []).flatMap((t) =>
       !t.errorCode && t.mid && t.sessionId && t.trackName
         ? [{ mid: t.mid, sessionId: t.sessionId, trackName: t.trackName }]
@@ -133,7 +150,7 @@ export class Sfu {
   }
 
   async answer(sessionId: string, sdp: string) {
-    await this.request('PUT', `/sessions/${sessionId}/renegotiate`, {
+    await this.change(sessionId, 'PUT', 'renegotiate', {
       sessionDescription: { type: 'answer', sdp },
     });
   }
@@ -141,7 +158,7 @@ export class Sfu {
   /** Stops media flowing at once, whatever the browser at that end does. */
   async close(sessionId: string, mids: string[]) {
     if (!mids.length) return;
-    await this.request('PUT', `/sessions/${sessionId}/tracks/close`, {
+    await this.change(sessionId, 'PUT', 'tracks/close', {
       tracks: mids.map((mid) => ({ mid })),
       force: true,
     }).catch(() => undefined);
