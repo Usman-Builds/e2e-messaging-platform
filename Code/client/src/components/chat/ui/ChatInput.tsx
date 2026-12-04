@@ -164,7 +164,7 @@ export default function ChatInput({
       {replyTo && <ReplyBar message={replyTo} onCancel={onSent} />}
       <form
         onSubmit={submit}
-        className="flex shrink-0 items-end gap-1 bg-header px-2 py-2.5 md:px-4"
+        className="flex shrink-0 items-end gap-1 bg-header px-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 md:px-4"
       >
         <input
           ref={media}
@@ -224,7 +224,9 @@ export default function ChatInput({
               value={text}
               onChange={(e) => type(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) submit(e);
+                // an on-screen keyboard has no Shift+Enter, and has the button
+                if (e.key !== "Enter" || e.shiftKey) return;
+                if (!window.matchMedia("(pointer: coarse)").matches) submit(e);
               }}
             />
             {text.trim() ? (
@@ -238,7 +240,13 @@ export default function ChatInput({
                 >
                   <FaClock size={18} />
                 </button>
-                <button className="icon-btn" title="Send" disabled={busy}>
+                <button
+                  className="icon-btn"
+                  title="Send"
+                  disabled={busy}
+                  // keeps the keyboard up for the next message
+                  onMouseDown={(e) => e.preventDefault()}
+                >
                   <FaPaperPlane size={20} />
                 </button>
               </>

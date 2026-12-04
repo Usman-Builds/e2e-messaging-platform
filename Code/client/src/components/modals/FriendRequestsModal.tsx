@@ -37,18 +37,21 @@ export default function FriendRequestsModal({
         <p className="text-sm text-muted">No pending requests</p>
       )}
       {requests.data?.map(({ id, sender }) => (
-        <div key={id} className="flex items-center gap-3">
+        <div key={id} className="flex flex-wrap items-center gap-3">
           <Avatar name={sender.name} src={sender.avatar} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-32 flex-1">
             <p className="truncate">{sender.name}</p>
             <p className="truncate text-xs text-muted">@{sender.username}</p>
           </div>
-          <button className="btn" onClick={() => respond(id, true)}>
-            Accept
-          </button>
-          <button className="btn-ghost" onClick={() => respond(id, false)}>
-            Reject
-          </button>
+          {/* drop under the name where the two do not fit beside it */}
+          <div className="ml-auto flex items-center gap-3">
+            <button className="btn" onClick={() => respond(id, true)}>
+              Accept
+            </button>
+            <button className="btn-ghost" onClick={() => respond(id, false)}>
+              Reject
+            </button>
+          </div>
         </div>
       ))}
     </Modal>

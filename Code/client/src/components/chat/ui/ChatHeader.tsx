@@ -129,7 +129,12 @@ export default function ChatHeader({
             </button>
           </>
         )}
-        <button className="icon-btn" title="Search in chat" onClick={onSearch}>
+        {/* on a phone the name needs the room; the menu has Search too */}
+        <button
+          className="icon-btn max-sm:!hidden"
+          title="Search in chat"
+          onClick={onSearch}
+        >
           <FaSearch size={17} />
         </button>
         <Menu label="Chat options" icon={<FaEllipsisV />}>

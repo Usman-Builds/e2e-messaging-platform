@@ -553,6 +553,23 @@ test("changes to group details made close together all survive", async () => {
   assert.equal(theirs?.description, "Both kept");
 });
 
+test("a group described before it is named gets a placeholder name", async () => {
+  const [nia, oto] = await Promise.all(["nia", "oto"].map(account));
+  await befriend(nia, oto);
+  const n = await fresh(nia);
+  await fresh(oto);
+  const { id } = await nia.request<{ id: number }>("post", "/groups", {
+    memberIds: [oto.id],
+  });
+  await n.messenger.establish(id);
+
+  await n.messenger.setDetails(id, { description: "No name yet" });
+  assert.equal((await n.messenger.details(id))?.name, "Group");
+  await n.messenger.setDetails(id, { name: "Named" });
+  await n.messenger.setDetails(id, { description: "Changed" });
+  assert.equal((await n.messenger.details(id))?.name, "Named");
+});
+
 test("group details from others are cleaned and ranked", () => {
   assert.equal(cleanDetails({ name: "x", avatar: "https://evil.example/p.png" }).avatar, undefined);
   assert.equal(cleanDetails({ name: "n".repeat(200) }).name.length, 80);

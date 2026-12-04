@@ -2,6 +2,10 @@
 
 /* `dark:` follows the class set by next-themes */
 @custom-variant dark (&:where(.dark, .dark *));
+/* a phone on its side */
+@custom-variant short (@media (max-height: 500px));
+/* a finger rather than a pointer */
+@custom-variant touch (@media (hover: none));
 
 :root {
   --bg: #f0f2f5;
@@ -73,6 +77,21 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+button,
+a,
+label {
+  touch-action: manipulation;
+}
+
+/* iOS zooms into any control set smaller than this */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 @layer components {
   .field {
     @apply w-full rounded-lg border border-transparent bg-bg px-3 py-2 text-sm text-fg outline-none placeholder:text-muted focus:border-accent;
@@ -114,7 +133,7 @@ button:not(:disabled) {
     @apply flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-hover;
   }
   .scroll {
-    @apply min-h-0 flex-1 overflow-y-auto;
+    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain;
   }
   .auth-page {
     @apply flex min-h-dvh w-full flex-col items-center px-4 pb-8 pt-16 text-fg;

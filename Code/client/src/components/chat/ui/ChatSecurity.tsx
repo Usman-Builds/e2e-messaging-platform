@@ -60,7 +60,7 @@ export default function ChatSecurity({ chat }: { chat: Chat }) {
                 : `${name}'s security key changed. This happens when they reset their encryption; compare safety numbers if you did not expect it.`}
             </p>
             <button
-              className="font-semibold underline"
+              className="font-semibold underline touch:py-2"
               disabled={busy}
               onClick={() =>
                 run(async () => {
@@ -82,7 +82,7 @@ export default function ChatSecurity({ chat }: { chat: Chat }) {
           </p>
           {user.identityKey && (
             <button
-              className="font-semibold underline"
+              className="font-semibold underline touch:py-2"
               disabled={busy}
               onClick={() =>
                 run(() => messenger.establish(chat.id, [user.id]))

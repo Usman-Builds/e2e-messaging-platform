@@ -39,13 +39,13 @@ export default function AppNav({ hidden }: { hidden?: boolean }) {
 
   return (
     <nav
-      className={`order-last flex shrink-0 items-center justify-around border-t border-line bg-header py-2 md:order-first md:w-16 md:flex-col md:justify-start md:gap-2 md:border-r md:border-t-0 md:py-3 ${hidden ? "hidden md:flex" : ""}`}
+      className={`order-last flex shrink-0 items-center justify-around border-t border-line bg-header pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 md:order-first md:w-16 md:flex-col md:justify-start md:gap-2 md:border-r md:border-t-0 md:py-3 short:md:gap-0.5 short:md:py-1 ${hidden ? "hidden md:flex" : ""}`}
     >
       {item("/chats", "Chats", <FaCommentAlt size={19} />)}
       {item("/calls", "Calls", <FaPhone size={19} />)}
       {item("/status", "Status", <FaCircleNotch size={20} />)}
       {item("/contacts", "Contacts", <FaAddressBook size={20} />)}
-      <div className="contents md:mt-auto md:flex md:flex-col md:items-center md:gap-2">
+      <div className="contents md:mt-auto md:flex md:flex-col md:items-center md:gap-2 short:md:gap-0.5">
         <Notifications />
         {item("/settings", "Settings", <FaCog size={20} />)}
         <Link

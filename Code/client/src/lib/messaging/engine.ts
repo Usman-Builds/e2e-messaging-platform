@@ -832,7 +832,8 @@ export class Messenger {
     // read and written in one go, or a change made meanwhile would be undone
     await this.lock(async () => {
       const old = await this.details(chatId);
-      const next = cleanDetails({ ...old, ...patch });
+      // "Group" until someone has named it; never a name the caller merely saw
+      const next = cleanDetails({ name: "Group", ...old, ...patch });
       if (!next.name) throw new Error("A group needs a name");
       await this.vault.put("details", chatId, {
         ...next,

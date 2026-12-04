@@ -67,7 +67,7 @@ export default function Attachment({
       {isImage &&
         (url ? (
           // eslint-disable-next-line @next/next/no-img-element -- local blob URL
-          <img src={url} alt={file.name} className="max-h-72 rounded-lg" />
+          <img src={url} alt={file.name} className="max-h-72 max-w-full rounded-lg" />
         ) : (
           <p className="text-sm text-muted">Decrypting image...</p>
         ))}
@@ -79,7 +79,13 @@ export default function Attachment({
         ))}
       {type === "VIDEO" &&
         (url ? (
-          <video controls autoPlay src={url} className="max-h-72 rounded-lg" />
+          <video
+            controls
+            autoPlay
+            playsInline
+            src={url}
+            className="max-h-72 max-w-full rounded-lg"
+          />
         ) : (
           <button className="btn-ghost" onClick={() => setPlay(true)}>
             {play ? "Decrypting..." : "▶ Play video"}
@@ -87,13 +93,15 @@ export default function Attachment({
         ))}
       {!voiceNote && (
         <button
-          className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-60 rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1"}`}
+          className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-[min(15rem,100%)] rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1 touch:py-2"}`}
           onClick={download}
         >
           {type === "FILE" && <FaFile size={22} />}
           <span className="max-w-48 flex-1 truncate">{file.name}</span>
-          <span>{Math.max(1, Math.round(file.size / 1024))} KB</span>
-          <FaDownload />
+          <span className="shrink-0">
+            {Math.max(1, Math.round(file.size / 1024))} KB
+          </span>
+          <FaDownload className="shrink-0" />
         </button>
       )}
     </div>

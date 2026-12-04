@@ -43,7 +43,7 @@ export default function DeviceSettings({
   ];
 
   return (
-    <div className="absolute bottom-28 left-4 z-20 flex w-72 max-w-[calc(100%-2rem)] flex-col gap-3 rounded-xl bg-[#233138] p-4 shadow-xl">
+    <div className="absolute bottom-28 left-4 z-20 flex max-h-[calc(100%-8rem)] w-72 max-w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto rounded-xl bg-[#233138] p-4 shadow-xl short:bottom-20 short:max-h-[calc(100%-5.5rem)] short:gap-1.5 short:p-3">
       {pickers.map(({ label, kind, current }) => {
         if (kind === "videoinput" && !video) return null;
         const options = devices.filter((d) => d.kind === kind && d.deviceId);

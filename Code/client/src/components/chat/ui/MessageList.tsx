@@ -45,8 +45,10 @@ export default function MessageList({
             const el = e.currentTarget;
             setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
           }}
-          // images decrypt after the first paint and push the end down
+          // pictures and voice notes decrypt after the first paint and push the
+          // end down
           onLoadCapture={() => !away && toBottom()}
+          onLoadedMetadataCapture={() => !away && toBottom()}
         >
           {all.length > limit ? (
             <div className="py-2">

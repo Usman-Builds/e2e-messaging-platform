@@ -15,8 +15,8 @@ export default function LandingPage() {
   return (
     <PublicPageGuard>
     <div
-      className="relative w-screen overflow-hidden bg-black text-white"
-      style={{ height: "100dvh" }} // fixes mobile viewport
+      // at least a screenful, and scrollable where the content is taller
+      className="relative min-h-dvh w-full overflow-hidden bg-black text-white"
     >
       {/* Animated green blobs */}
       <motion.div
@@ -56,7 +56,7 @@ export default function LandingPage() {
 
       {/* Main content */}
       <main
-        className="relative z-10 flex flex-col items-center justify-center px-4 sm:px-6 text-center gap-6"
+        className="relative z-10 flex flex-col items-center justify-center px-4 sm:px-6 text-center gap-6 max-sm:pb-6 short:pb-6"
         style={{ minHeight: "calc(100dvh - 80px)" }} // height minus navbar
       >
         {/* Hero */}
