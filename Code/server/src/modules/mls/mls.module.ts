@@ -1,0 +1,133 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Module,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { ChatsModule } from '../chats/chats.module';
+import { DeliveryService } from './delivery.service';
+import { DevicesService } from './devices.service';
+import {
+  AckDto,
+  ClaimDto,
+  CommitDto,
+  IdentityDto,
+  KeyPackagesDto,
+  MlsMessageDto,
+  RegisterDeviceDto,
+} from './dto';
+
+const ChatId = () => Param('chatId', ParseIntPipe);
+
+@UseGuards(JwtAuthGuard)
+@Controller('mls')
+class MlsController {
+  constructor(
+    private readonly devices: DevicesService,
+    private readonly delivery: DeliveryService,
+  ) {}
+
+  @Get('identity')
+  identity(@CurrentUser() user: AuthUser) {
+    return this.devices.identity(user.id);
+  }
+
+  @Put('identity')
+  saveIdentity(@CurrentUser() user: AuthUser, @Body() dto: IdentityDto) {
+    return this.devices.saveIdentity(user, dto);
+  }
+
+  @Get('devices')
+  list(@CurrentUser() user: AuthUser) {
+    return this.devices.list(user);
+  }
+
+  @Post('devices')
+  register(@CurrentUser() user: AuthUser, @Body() dto: RegisterDeviceDto) {
+    return this.devices.register(user, dto);
+  }
+
+  @Delete('devices/:id')
+  revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.devices.revoke(user, id);
+  }
+
+  @Get('key-packages')
+  keyPackages(@CurrentUser() user: AuthUser) {
+    return this.devices.countKeyPackages(user);
+  }
+
+  @Post('key-packages')
+  publish(@CurrentUser() user: AuthUser, @Body() dto: KeyPackagesDto) {
+    return this.devices.publishKeyPackages(user, dto);
+  }
+
+  @Get('chats/:chatId')
+  state(@CurrentUser() user: AuthUser, @ChatId() chatId: number) {
+    return this.delivery.state(user, chatId);
+  }
+
+  @Post('chats/:chatId/claim')
+  @HttpCode(200)
+  claim(
+    @CurrentUser() user: AuthUser,
+    @ChatId() chatId: number,
+    @Body() dto: ClaimDto,
+  ) {
+    return this.delivery.claim(user, chatId, dto.deviceIds);
+  }
+
+  @Post('chats/:chatId/commit')
+  @HttpCode(200)
+  commit(
+    @CurrentUser() user: AuthUser,
+    @ChatId() chatId: number,
+    @Body() dto: CommitDto,
+  ) {
+    return this.delivery.commit(user, chatId, dto);
+  }
+
+  @Post('chats/:chatId/resync')
+  @HttpCode(200)
+  resync(@CurrentUser() user: AuthUser, @ChatId() chatId: number) {
+    return this.delivery.resync(user, chatId);
+  }
+
+  @Post('chats/:chatId/messages')
+  send(
+    @CurrentUser() user: AuthUser,
+    @ChatId() chatId: number,
+    @Body() dto: MlsMessageDto,
+  ) {
+    return this.delivery.send(user, chatId, dto);
+  }
+
+  @Get('sync')
+  sync(@CurrentUser() user: AuthUser) {
+    return this.delivery.sync(user);
+  }
+
+  @Post('ack')
+  @HttpCode(200)
+  ack(@CurrentUser() user: AuthUser, @Body() dto: AckDto) {
+    return this.delivery.ack(user, dto);
+  }
+}
+
+@Module({
+  imports: [ChatsModule],
+  controllers: [MlsController],
+  providers: [DevicesService, DeliveryService],
+  exports: [DevicesService, DeliveryService],
+})
+export class MlsModule {}

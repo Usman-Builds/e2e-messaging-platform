@@ -12,6 +12,8 @@ import { ChatsModule } from '../chats/chats.module';
 import { MessagesService } from '../chats/messages.service';
 import { MediaModule } from '../media/media.module';
 import { MediaService } from '../media/media.service';
+import { DeliveryService } from '../mls/delivery.service';
+import { MlsModule } from '../mls/mls.module';
 import { RealtimeService } from '../realtime/realtime.service';
 
 const TICK_MS = 2000;
@@ -31,6 +33,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
     private readonly messages: MessagesService,
     private readonly media: MediaService,
     private readonly calls: CallsService,
+    private readonly deliveries: DeliveryService,
     private readonly realtime: RealtimeService,
   ) {}
 
@@ -50,6 +53,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
       await this.deleteExpired();
       await this.calls.expireUnanswered();
       await this.calls.expireAbandoned();
+      await this.deliveries.expire();
       await this.prisma.status.deleteMany({
         where: { expiresAt: { lte: new Date() } },
       });
@@ -96,7 +100,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
 }
 
 @Module({
-  imports: [ChatsModule, MediaModule, CallsModule],
+  imports: [ChatsModule, MediaModule, CallsModule, MlsModule],
   providers: [SchedulerService],
   exports: [SchedulerService],
 })

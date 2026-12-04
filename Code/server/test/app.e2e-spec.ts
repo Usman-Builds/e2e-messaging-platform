@@ -602,4 +602,218 @@ describe('Privy API', () => {
       await api(cat).get('/users/me').expect(401);
     });
   });
+
+  describe('mls delivery', () => {
+    let mia: User;
+    let ned: User;
+    let oz: User;
+    let miaPhone: User;
+    let groupId: number;
+    const device = (name: string) => `${name}-device-0000000000`;
+
+    /** Registers a device for the session behind `user`. */
+    async function enrol(user: User, name: string, identityKey = name) {
+      await api(user)
+        .put('/mls/identity', { identityKey: b64(identityKey), backup: 'x' })
+        .expect(200);
+      await api(user)
+        .post('/mls/devices', {
+          id: device(name),
+          name,
+          signatureKey: b64(name),
+        })
+        .expect(201);
+      await api(user)
+        .post('/mls/key-packages', {
+          packages: [b64(`${name}-1`)],
+          lastResort: b64(`${name}-last`),
+        })
+        .expect(201);
+    }
+
+    const commit = (
+      user: User,
+      epoch: number,
+      added: string[] = [],
+      removed: string[] = [],
+    ) =>
+      api(user).post(`/mls/chats/${groupId}/commit`, {
+        epoch,
+        commit: b64(`commit ${epoch}`),
+        welcome: added.length ? b64(`welcome ${epoch}`) : undefined,
+        added: added.map(device),
+        removed: removed.map(device),
+      });
+    const send = (user: User, epoch: number, text: string) =>
+      api(user).post(`/mls/chats/${groupId}/messages`, {
+        epoch,
+        data: b64(text),
+      });
+    const state = async (user: User) =>
+      (await api(user).get(`/mls/chats/${groupId}`).expect(200)).body;
+    const inbox = async (user: User) =>
+      (await api(user).get('/mls/sync').expect(200)).body.deliveries;
+    const ack = async (user: User) => {
+      const rows = await inbox(user);
+      if (!rows.length) return;
+      await api(user)
+        .post('/mls/ack', {
+          chats: [{ chatId: groupId, upTo: rows.at(-1).id }],
+        })
+        .expect(200);
+    };
+    const queued = () =>
+      prisma.delivery.count({ where: { conversationId: groupId } });
+
+    beforeAll(async () => {
+      mia = await createUser('mia');
+      ned = await createUser('ned');
+      oz = await createUser('ozzy');
+      for (const other of [ned, oz]) {
+        await api(mia).post('/contacts', { username: other.username });
+        await api(other).post('/contacts', { username: 'mia' });
+      }
+      const group = await api(mia)
+        .post('/groups', { name: 'mls', memberIds: [ned.id] })
+        .expect(201);
+      groupId = group.body.id;
+    });
+
+    it('registers devices against a published account key', async () => {
+      await api(mia).get('/mls/sync').expect(403);
+      await api(mia)
+        .post('/mls/devices', {
+          id: device('mia'),
+          name: 'mia',
+          signatureKey: b64('mia'),
+        })
+        .expect(400);
+      await enrol(mia, 'mia');
+      await enrol(ned, 'ned');
+      // device ids cannot be claimed by someone else
+      await api(oz).put('/mls/identity', {
+        identityKey: b64('oz'),
+        backup: 'x',
+      });
+      await api(oz)
+        .post('/mls/devices', {
+          id: device('mia'),
+          name: 'x',
+          signatureKey: b64('mia'),
+        })
+        .expect(409);
+      const list = await api(mia).get('/mls/devices').expect(200);
+      expect(list.body).toMatchObject([{ id: device('mia'), current: true }]);
+    });
+
+    it('starts a group and welcomes the added device', async () => {
+      expect(await state(mia)).toMatchObject({ epoch: 0, exists: false });
+      const claimed = await api(mia)
+        .post(`/mls/chats/${groupId}/claim`, { deviceIds: [device('ned')] })
+        .expect(200);
+      expect(claimed.body[0].keyPackage).toBe(b64('ned-1'));
+      const res = await commit(mia, 0, ['ned']).expect(200);
+      expect(res.body.epoch).toBe(1);
+      expect(await inbox(mia)).toEqual([]);
+      expect(await inbox(ned)).toMatchObject([{ kind: 'WELCOME', epoch: 1 }]);
+      await ack(ned);
+      expect(await queued()).toBe(0);
+      // the one-time prekey is gone; the last resort one is reused
+      const left = await api(ned).get('/mls/key-packages').expect(200);
+      expect(left.body).toEqual({ available: 0, lastResort: true });
+    });
+
+    it('relays messages and deletes them once delivered', async () => {
+      const bell = await connect(ned);
+      const update = next(bell, 'mls:update');
+      await send(mia, 1, 'hello').expect(201);
+      expect((await update).chatId).toBe(groupId);
+      bell.disconnect();
+      await send(mia, 0, 'old').expect(400);
+      expect(await inbox(mia)).toEqual([]);
+      expect(await inbox(ned)).toMatchObject([
+        { kind: 'MESSAGE', data: b64('hello') },
+      ]);
+      expect(await queued()).toBe(1);
+      await ack(ned);
+      expect(await queued()).toBe(0);
+      await send(oz, 1, 'outsider').expect(403);
+    });
+
+    it('accepts one commit per epoch', async () => {
+      const results = await Promise.all([commit(mia, 1), commit(ned, 1)]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      await send(mia, 1, 'stale').expect(409);
+      await ack(mia);
+      await ack(ned);
+      expect((await state(mia)).epoch).toBe(2);
+    });
+
+    it('lists a second device as missing until someone adds it', async () => {
+      const login = await api()
+        .post('/auth/login', { email: mia.email, password: 'password123' })
+        .expect(200);
+      miaPhone = { ...mia, token: login.body.accessToken };
+      await enrol(miaPhone, 'phone', 'mia');
+      expect((await state(ned)).missing).toEqual([
+        { deviceId: device('phone'), userId: mia.id },
+      ]);
+      expect((await state(miaPhone)).joined).toBe(false);
+      await commit(ned, 2, ['phone']).expect(200);
+      await ack(mia);
+      expect(await inbox(miaPhone)).toMatchObject([{ kind: 'WELCOME' }]);
+      await ack(miaPhone);
+    });
+
+    it('lets nobody evict a member who is still in the chat', async () => {
+      await commit(ned, 3, [], ['phone']).expect(403);
+    });
+
+    it('revokes a device and requires the group to rotate it out', async () => {
+      await api(mia)
+        .delete(`/mls/devices/${device('phone')}`)
+        .expect(200);
+      await api(miaPhone).get('/mls/sync').expect(401);
+      expect((await state(ned)).stale).toEqual([
+        { deviceId: device('phone'), userId: mia.id },
+      ]);
+      await send(ned, 3, 'too early').expect(409);
+      await commit(ned, 3, [], ['phone']).expect(200);
+      await send(ned, 4, 'now fine').expect(201);
+      await ack(mia);
+    });
+
+    it('re-adds a device that lost its state', async () => {
+      await api(ned).post(`/mls/chats/${groupId}/resync`).expect(200);
+      expect((await state(ned)).joined).toBe(false);
+      await commit(ned, 4).expect(403);
+      await commit(mia, 4, ['ned'], ['ned']).expect(200);
+      expect((await inbox(ned)).at(-1)).toMatchObject({ kind: 'WELCOME' });
+      expect((await state(ned)).joined).toBe(true);
+      await ack(ned);
+      await ack(mia);
+    });
+
+    it('requires an update after someone leaves the chat', async () => {
+      await api(ned)
+        .delete(`/groups/${groupId}/participants/${ned.id}`)
+        .expect(200);
+      await send(mia, 5, 'still keyed to ned').expect(409);
+      expect(await inbox(ned)).toEqual([]);
+      await commit(mia, 5, [], ['ned']).expect(200);
+      await send(mia, 6, 'alone').expect(201);
+    });
+
+    it('revokes every device when the account key is replaced', async () => {
+      const res = await api(mia)
+        .put('/mls/identity', { identityKey: b64('mia-2'), backup: 'y' })
+        .expect(200);
+      expect(res.body.replaced).toBe(true);
+      await api(mia).get('/mls/sync').expect(403);
+      await enrol(mia, 'fresh', 'mia-2');
+      expect(await state(mia)).toMatchObject({ exists: false });
+      await commit(mia, 0).expect(200);
+      await send(mia, 1, 'again').expect(201);
+    });
+  });
 });

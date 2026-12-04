@@ -56,9 +56,14 @@ model User {
   privateKeyIv        String?
   privateKeySalt      String?
 
+  // MLS account identity: the public key, and the secret half encrypted by the client
+  identityKey    String?
+  identityBackup String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  devices           Device[]
   sessions          Session[]
   blocking          Block[]             @relation("Blocker")
   blockedBy         Block[]             @relation("Blocked")
@@ -146,6 +151,8 @@ model Session {
   createdAt DateTime  @default(now())
   expiresAt DateTime
   revokedAt DateTime?
+  deviceId  String?
+  device    Device?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 
   @@index([userId])
 }
@@ -187,9 +194,12 @@ model Conversation {
   currentKeyVersion   Int              @default(0)
   needsRekey          Boolean          @default(false)
   disappearingSeconds Int?
+  mlsEpoch            Int              @default(0)
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
 
+  groupDevices GroupDevice[]
+  deliveries   Delivery[]
   participants Participant[]
   messages     Message[]
   keys         ConversationKey[]
@@ -431,4 +441,79 @@ model Call {
 
   @@index([callerId])
   @@index([calleeId])
+}
+
+/**
+ * =========================
+ * MLS DELIVERY SERVICE
+ * The server orders and relays; it cannot read any of the opaque blobs.
+ * =========================
+ */
+model Device {
+  id           String    @id
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  signatureKey String
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  revokedAt    DateTime?
+
+  sessions    Session[]
+  keyPackages KeyPackage[]
+  groups      GroupDevice[]
+  inbox       Delivery[]    @relation("Recipient")
+
+  @@index([userId])
+}
+
+/** One-time prekeys. The last-resort one is reused only when none are left. */
+model KeyPackage {
+  id         Int      @id @default(autoincrement())
+  deviceId   String
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  data       String
+  lastResort Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([deviceId])
+}
+
+/** Which devices are leaves of a conversation's MLS group, according to its commits. */
+model GroupDevice {
+  conversationId Int
+  deviceId       String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  /// set when the device lost its state and has to be removed and added again
+  resync         Boolean      @default(false)
+  /// the last delivery this device has processed
+  cursor         Int          @default(0)
+
+  @@id([conversationId, deviceId])
+  @@index([deviceId])
+}
+
+enum DeliveryKind {
+  WELCOME
+  COMMIT
+  MESSAGE
+}
+
+/** Ciphertext waiting for devices; deleted once every one of them has it. */
+model Delivery {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  kind           DeliveryKind
+  epoch          Int
+  data           String
+  senderDeviceId String
+  /// set when only one device may receive it
+  recipientId    String?
+  recipient      Device?      @relation("Recipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, id])
+  @@index([recipientId])
 }
