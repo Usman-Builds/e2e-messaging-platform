@@ -34,7 +34,7 @@ npm run dev        # http://localhost:3000
 npm run build
 npm run lint
 npm run typecheck
-npm test           # encryption tests (node --test)
+npm test           # encryption and call tests (node --test, files listed in package.json)
 ```
 
 ## Environment
@@ -47,6 +47,8 @@ npm test           # encryption tests (node --test)
 ## Encryption model (spans both packages)
 
 The server never holds a plaintext message, file or private key.
+
+A move to MLS is under way (`docs/E2EE.md`, requirements in `Documents/`). `client/src/lib/mls` is the new tested core; the running app still uses the scheme below. Deployment (Render, Neon, Cloudinary) is in `docs/DEPLOY.md` and `render.yaml`.
 
 - Each user has an ECDH P-256 identity. The private key is backed up on the server encrypted with a passphrase (PBKDF2), and kept unlocked as a non-extractable key in IndexedDB.
 - Each conversation has random AES-256-GCM keys, versioned, wrapped separately per member (`client/src/lib/crypto.ts`, `lib/chatKeys.ts`). A membership change or identity reset sets `needsRekey`; the next sender publishes a new version. A send with a stale version gets 409.

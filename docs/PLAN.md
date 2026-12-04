@@ -50,4 +50,5 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - New group members cannot read earlier messages.
 - Message search covers the newest 1000 messages of each chat.
 - Calls are one-to-one.
-- The scheduler assumes a single server instance, and uploads are stored on local disk.
+- The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
+- The requirements in `Documents/` are not met yet; see `E2EE.md`.
