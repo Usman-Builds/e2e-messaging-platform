@@ -5,6 +5,10 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { currentStep, totpCode } from '../src/modules/auth/totp';
+import {
+  ABANDON_TIMEOUT_MS,
+  CallsService,
+} from '../src/modules/calls/calls.service';
 import { SchedulerService } from '../src/modules/scheduler/scheduler.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -453,6 +457,23 @@ describe('Privy API', () => {
       await api(bob).post(`/calls/${second.body.id}/reject`).expect(200);
       expect((await api(bob).get('/calls')).body).toHaveLength(2);
       await api(bob).get('/calls/ice-servers').expect(200);
+    });
+
+    it('ends a call both sides have abandoned', async () => {
+      const call = await api(ann)
+        .post('/calls/voice', { conversationId: chatId })
+        .expect(201);
+      await api(bob).post(`/calls/${call.body.id}/answer`).expect(200);
+      const calls = app.get(CallsService);
+      await calls.expireAbandoned();
+      await api(ann)
+        .post('/calls/voice', { conversationId: chatId })
+        .expect(400);
+      const bobSocket = await connect(bob);
+      const ended = next(bobSocket, 'call:update');
+      await calls.expireAbandoned(Date.now() + ABANDON_TIMEOUT_MS + 1);
+      expect(await ended).toMatchObject({ id: call.body.id, status: 'ENDED' });
+      bobSocket.disconnect();
     });
 
     it('stops messages after a block', async () => {

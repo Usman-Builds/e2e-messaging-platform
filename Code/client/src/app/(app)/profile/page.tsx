@@ -1,25 +1,25 @@
-'use client';
-
-import { FaUserCircle } from 'react-icons/fa';
-import { useThemeColors } from '@/src/hooks/useThemeColors';
+import { FaUserCircle } from "react-icons/fa";
+import ProfileItem from "@/src/components/profile/ui/ProfileItem";
+import EmptyState from "@/src/components/ui/EmptyState";
+import Panes from "@/src/components/ui/Panes";
+import { Column } from "@/src/components/ui/Panel";
 
 export default function ProfilePage() {
-  const colors = useThemeColors();
-
   return (
-    <div
-      style={{ backgroundColor: colors.backgroundAlt }}
-      className="flex flex-1 flex-col items-center justify-center text-center gap-3"
+    <Panes
+      side={
+        <Column title="Profile">
+          <div className="scroll">
+            <ProfileItem />
+          </div>
+        </Column>
+      }
     >
-      <FaUserCircle size={72} color={colors.textMuted} />
-
-      <h2 className="text-lg font-medium" style={{ color: colors.text }}>
-        Your profile
-      </h2>
-
-      <p className="text-sm text-text-muted max-w-xs">
-        View and edit your personal information
-      </p>
-    </div>
+      <EmptyState
+        icon={<FaUserCircle size={90} />}
+        title="Your profile"
+        text="Your name, picture and about line are visible to your contacts, subject to your privacy settings."
+      />
+    </Panes>
   );
 }

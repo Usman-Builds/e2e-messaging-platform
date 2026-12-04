@@ -133,7 +133,8 @@ export class UserService {
     });
     await this.groups.leaveAll(userId);
     await this.prisma.user.delete({ where: { id: userId } });
-    await Promise.all(media.map((m) => this.storage.remove(m.id)));
+    // the account is gone either way; unreachable storage keeps only ciphertext
+    await Promise.allSettled(media.map((m) => this.storage.remove(m.id)));
     this.realtime.disconnectUser(userId);
     return { message: 'Account deleted' };
   }

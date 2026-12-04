@@ -15,10 +15,28 @@ export const validationSchema: ObjectSchema<Record<string, unknown>> =
       'any.required': 'DATABASE_URL is required',
     }),
 
-    JWT_SECRET: Joi.string().required().messages({
-      'string.empty': 'JWT_SECRET cannot be empty',
-      'any.required': 'JWT_SECRET is required',
-    }),
+    JWT_SECRET: Joi.string()
+      .required()
+      .when('NODE_ENV', { is: 'production', then: Joi.string().min(32) })
+      .messages({
+        'string.min': 'JWT_SECRET needs at least 32 characters in production',
+        'string.empty': 'JWT_SECRET cannot be empty',
+        'any.required': 'JWT_SECRET is required',
+      }),
 
     JWT_EXPIRES_IN: Joi.string().default('1d'),
-  });
+
+    // the CORS origin; guessing it in production would only break or widen it
+    FRONTEND_URL: Joi.string()
+      .uri()
+      .when('NODE_ENV', { is: 'production', then: Joi.required() }),
+
+    // hosts with throwaway disks lose local uploads, so production needs these
+    CLOUDINARY_CLOUD_NAME: Joi.string().allow(''),
+    CLOUDINARY_API_KEY: Joi.string().allow(''),
+    CLOUDINARY_API_SECRET: Joi.string().allow(''),
+  }).and(
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET',
+  );

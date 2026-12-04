@@ -48,7 +48,7 @@ function Editable({
 
   return (
     <div className="w-full">
-      <p className="mb-1 text-xs text-muted">{label}</p>
+      <p className="mb-2 text-sm text-accent">{label}</p>
       <div className="grid grid-cols-[1fr_auto] items-center gap-2">
         {editing ? (
           <input
@@ -105,13 +105,13 @@ export default function ProfileItem() {
   };
 
   return (
-    <div className="w-full space-y-6 p-6">
+    <div className="w-full space-y-7 px-7 py-4">
       <div className="flex justify-center">
-        <div className="relative h-24 w-24">
+        <div className="relative h-[200px] w-[200px]">
           <Avatar name={me.name} src={me.avatar} size="xl" />
-          <label className="absolute bottom-0 right-0 cursor-pointer rounded-full bg-accent p-2 text-white shadow">
+          <label className="absolute bottom-2 right-2 cursor-pointer rounded-full bg-accent p-3.5 text-white shadow">
             <input type="file" accept="image/*" hidden onChange={upload} />
-            <FaCamera size={14} />
+            <FaCamera size={18} />
           </label>
           {uploading && (
             <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/60 text-xs text-white">
@@ -128,7 +128,7 @@ export default function ProfileItem() {
         onSave={(name) => update("profile", { name }, "Name updated")}
       />
       <Editable
-        label="Status message"
+        label="About"
         value={me.bio ?? ""}
         placeholder="Write something about yourself"
         onSave={(bio) => update("profile", { bio }, "Status updated")}

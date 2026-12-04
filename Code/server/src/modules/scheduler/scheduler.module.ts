@@ -49,6 +49,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
       await this.releaseDue();
       await this.deleteExpired();
       await this.calls.expireUnanswered();
+      await this.calls.expireAbandoned();
       await this.prisma.status.deleteMany({
         where: { expiresAt: { lte: new Date() } },
       });

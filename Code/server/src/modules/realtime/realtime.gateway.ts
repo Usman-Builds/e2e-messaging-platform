@@ -165,6 +165,13 @@ export class RealtimeGateway
     );
   }
 
+  @SubscribeMessage('call:alive')
+  alive(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
+    return this.respond(() =>
+      this.calls.alive(socket.data.user.id, Number(body?.callId)),
+    );
+  }
+
   @SubscribeMessage('call:signal')
   signal(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
     return this.respond(() =>

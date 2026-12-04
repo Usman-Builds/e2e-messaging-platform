@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { HealthController } from './health.controller';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation';
 import { AccessModule } from './modules/access/access.module';
@@ -48,7 +49,7 @@ import { PrismaModule } from './prisma/prisma.module';
     GatewayModule,
     SchedulerModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [AppService],
 })
 export class AppModule {}

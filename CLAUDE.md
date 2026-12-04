@@ -34,7 +34,7 @@ npm run dev        # http://localhost:3000
 npm run build
 npm run lint
 npm run typecheck
-npm test           # encryption tests (node --test)
+npm test           # encryption and call tests (node --test, files listed in package.json)
 ```
 
 ## Environment
@@ -47,6 +47,8 @@ npm test           # encryption tests (node --test)
 ## Encryption model (spans both packages)
 
 The server never holds a plaintext message, file or private key.
+
+A move to MLS is under way (`docs/E2EE.md`, requirements in `Documents/`). `client/src/lib/mls` is the new tested core; the running app still uses the scheme below. Deployment (Render, Neon, Cloudinary) is in `docs/DEPLOY.md` and `render.yaml`.
 
 - Each user has an ECDH P-256 identity. The private key is backed up on the server encrypted with a passphrase (PBKDF2), and kept unlocked as a non-extractable key in IndexedDB.
 - Each conversation has random AES-256-GCM keys, versioned, wrapped separately per member (`client/src/lib/crypto.ts`, `lib/chatKeys.ts`). A membership change or identity reset sets `needsRekey`; the next sender publishes a new version. A send with a stale version gets 409.
@@ -71,5 +73,6 @@ The server never holds a plaintext message, file or private key.
 - API calls go `endpoints/endpoints.ts` → `services/*.service.ts` → components. `endpoints/api.ts` attaches the token and sends a 401 back to `/login`.
 - `app/(app)/layout.tsx` nests `AuthGuard` → `E2EProvider` (blocks until the private key is unlocked; `useSession()`) → `RealtimeProvider` (socket; turns events into query invalidations) → `CallProvider` (WebRTC; signalling is encrypted with the chat key).
 - Server state is TanStack Query with the client from `lib/queryClient.ts`. Keys include `['me']`, `['chats']`, `['messages', chatId]`, `['contacts']`.
-- Style new UI with the theme colors and component classes in `app/globals.css` (`bg-panel`, `text-muted`, `.field`, `.btn`). A few older components still use `useThemeColors()` with `styles/theme.ts`.
+- The layout follows WhatsApp Web (under the Privy name, with its own artwork): `AppNav` is the icon rail, and each section renders `Panes` with a `Column` on the left and a conversation or `EmptyState` on the right; chat details open in a `SidePanel`. Below the `md` breakpoint only one pane shows.
+- Style with the theme colors and component classes in `app/globals.css` (`bg-panel`, `bg-header`, `text-muted`, `.field`, `.btn`, `.scroll`).
 - Profile and group pictures upload unencrypted to Cloudinary (`utils/cloudinary.ts`); new remote image hosts must be added to `next.config.ts`.

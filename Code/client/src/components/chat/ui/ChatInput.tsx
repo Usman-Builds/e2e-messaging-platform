@@ -4,11 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, FormEvent, useRef, useState } from "react";
 import {
   FaClock,
+  FaFileAlt,
+  FaImages,
   FaMicrophone,
-  FaPaperclip,
   FaPaperPlane,
-  FaStop,
+  FaPlus,
   FaTimes,
+  FaTrash,
 } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
@@ -17,9 +19,11 @@ import { preview } from "@/src/lib/format";
 import { typeFor, uploadEncrypted } from "@/src/lib/media";
 import { ChatsService } from "@/src/services/chats.service";
 import type { Chat, Content, Message, MessageType } from "@/src/types/api";
+import Menu, { MenuItem } from "../../ui/Menu";
 import Modal from "../../ui/Modal";
 import { useSession } from "../../providers/E2EProvider";
 import { useRealtime } from "../../providers/RealtimeProvider";
+import EmojiPicker from "./EmojiPicker";
 
 function ReplyBar({
   chat,
@@ -32,9 +36,9 @@ function ReplyBar({
 }) {
   const content = useContent(chat.id, message);
   return (
-    <div className="flex items-center gap-2 border-t border-line bg-panel px-4 py-2 text-sm">
-      <div className="min-w-0 flex-1 border-l-4 border-accent pl-2">
-        <p className="text-xs text-muted">Replying to</p>
+    <div className="flex items-center gap-2 bg-header px-4 pt-2 text-sm">
+      <div className="min-w-0 flex-1 rounded-lg border-l-4 border-accent bg-input px-3 py-2">
+        <p className="text-xs text-accent">Replying to</p>
         <p className="truncate">{preview(message.type, content.data)}</p>
       </div>
       <button className="icon-btn" onClick={onCancel} aria-label="Cancel reply">
@@ -62,7 +66,9 @@ export default function ChatInput({
   const [scheduling, setScheduling] = useState(false);
   const [when, setWhen] = useState("");
   const typedAt = useRef(0);
-  const picker = useRef<HTMLInputElement>(null);
+  const media = useRef<HTMLInputElement>(null);
+  const documents = useRef<HTMLInputElement>(null);
+  const discard = useRef(false);
 
   const deliver = async (
     content: Content,
@@ -154,9 +160,11 @@ export default function ChatInput({
       const next = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       next.ondataavailable = (e) => chunks.push(e.data);
+      discard.current = false;
       next.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         setRecorder(undefined);
+        if (discard.current) return;
         const blob = new Blob(chunks, { type: next.mimeType });
         void sendFile(blob, "voice-note.webm", "AUDIO");
       };
@@ -180,54 +188,96 @@ export default function ChatInput({
       {replyTo && <ReplyBar chat={chat} message={replyTo} onCancel={onSent} />}
       <form
         onSubmit={submit}
-        className="flex items-end gap-2 border-t border-line bg-panel px-4 py-3"
+        className="flex shrink-0 items-end gap-1 bg-header px-2 py-2.5 md:px-4"
       >
-        <input ref={picker} type="file" multiple hidden onChange={pickFiles} />
-        <button
-          type="button"
-          className="icon-btn"
-          title="Attach files"
-          disabled={busy}
-          onClick={() => picker.current?.click()}
-        >
-          <FaPaperclip />
-        </button>
-        <textarea
-          rows={1}
-          className="field max-h-32 resize-none"
-          placeholder={recorder ? "Recording..." : "Type a message"}
-          maxLength={8000}
-          value={text}
-          onChange={(e) => type(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) submit(e);
-          }}
+        <input
+          ref={media}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          hidden
+          onChange={pickFiles}
         />
-        {text.trim() ? (
+        <input ref={documents} type="file" multiple hidden onChange={pickFiles} />
+        {recorder ? (
           <>
+            <p className="flex h-10 flex-1 items-center justify-end gap-2 pr-3 text-sm text-muted">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+              Recording voice message...
+            </p>
             <button
               type="button"
               className="icon-btn"
-              title="Schedule"
-              disabled={busy}
-              onClick={() => setScheduling(true)}
+              title="Discard recording"
+              onClick={() => {
+                discard.current = true;
+                recorder.stop();
+              }}
             >
-              <FaClock />
+              <FaTrash />
             </button>
-            <button className="icon-btn text-accent" title="Send" disabled={busy}>
+            <button
+              type="button"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-white"
+              title="Stop and send"
+              onClick={record}
+            >
               <FaPaperPlane />
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            className={`icon-btn ${recorder ? "text-red-500" : "text-accent"}`}
-            title={recorder ? "Stop and send" : "Record voice message"}
-            disabled={busy}
-            onClick={record}
-          >
-            {recorder ? <FaStop /> : <FaMicrophone />}
-          </button>
+          <>
+            <EmojiPicker onPick={(emoji) => setText((t) => t + emoji)} />
+            <Menu up alignLeft label="Attach" icon={<FaPlus size={20} />}>
+              <MenuItem
+                icon={<FaImages className="text-[#007bfc]" />}
+                label="Photos & videos"
+                onClick={() => media.current?.click()}
+              />
+              <MenuItem
+                icon={<FaFileAlt className="text-[#7f66ff]" />}
+                label="Document"
+                onClick={() => documents.current?.click()}
+              />
+            </Menu>
+            <textarea
+              rows={1}
+              className="mx-1 max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-lg bg-input px-3 py-2.5 text-[15px] leading-5 outline-none placeholder:text-muted [field-sizing:content]"
+              placeholder="Type a message"
+              maxLength={8000}
+              value={text}
+              onChange={(e) => type(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) submit(e);
+              }}
+            />
+            {text.trim() ? (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Schedule"
+                  disabled={busy}
+                  onClick={() => setScheduling(true)}
+                >
+                  <FaClock size={18} />
+                </button>
+                <button className="icon-btn" title="Send" disabled={busy}>
+                  <FaPaperPlane size={20} />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Record voice message"
+                disabled={busy}
+                onClick={record}
+              >
+                <FaMicrophone size={20} />
+              </button>
+            )}
+          </>
         )}
       </form>
       {scheduling && (

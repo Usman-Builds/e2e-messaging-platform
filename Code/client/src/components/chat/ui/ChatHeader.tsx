@@ -1,16 +1,21 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
-import { FaEllipsisV, FaPhone, FaVideo } from "react-icons/fa";
+import {
+  FaArrowLeft,
+  FaEllipsisV,
+  FaPhone,
+  FaSearch,
+  FaVideo,
+} from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { chatAvatar, chatName, peerOf, presence } from "@/src/lib/format";
 import { ChatsService } from "@/src/services/chats.service";
 import type { Chat } from "@/src/types/api";
-import ChatInfoModal from "../../modals/ChatInfoModal";
 import MessageListModal from "../../modals/MessageListModal";
-import SearchModal from "../../modals/SearchModal";
 import { useCalls } from "../../providers/CallProvider";
 import { useSession } from "../../providers/E2EProvider";
 import { useRealtime } from "../../providers/RealtimeProvider";
@@ -26,9 +31,17 @@ const TIMERS: [string, number | null][] = [
   ["1 week", 604800],
 ];
 
-type Dialog = "info" | "pins" | "scheduled" | "search" | "timer";
+type Dialog = "pins" | "scheduled" | "timer";
 
-export default function ChatHeader({ chat }: { chat: Chat }) {
+export default function ChatHeader({
+  chat,
+  onInfo,
+  onSearch,
+}: {
+  chat: Chat;
+  onInfo: () => void;
+  onSearch: () => void;
+}) {
   const { me } = useSession();
   const { typing } = useRealtime();
   const { start } = useCalls();
@@ -64,7 +77,9 @@ export default function ChatHeader({ chat }: { chat: Chat }) {
     .filter(Boolean);
   let subtitle =
     chat.type === "GROUP"
-      ? `${chat.participants.length} members`
+      ? chat.participants
+          .map((p) => (p.user.id === me.id ? "You" : p.user.name))
+          .join(", ")
       : presence(peer);
   if (typers.length) {
     subtitle =
@@ -72,77 +87,78 @@ export default function ChatHeader({ chat }: { chat: Chat }) {
   }
 
   return (
-    <div className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
+    <header className="z-10 flex h-[60px] shrink-0 items-center gap-1 bg-header px-2 md:px-4">
+      <Link href="/chats" className="icon-btn md:!hidden" aria-label="Back">
+        <FaArrowLeft />
+      </Link>
       <button
-        className="flex min-w-0 items-center gap-3 text-left"
-        onClick={() => setDialog("info")}
+        className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
+        onClick={onInfo}
       >
         <Avatar
+          size="sm"
           name={name}
           src={chatAvatar(chat, me.id)}
-          online={chat.type === "DIRECT" && peer?.online}
+          group={chat.type === "GROUP"}
         />
         <div className="min-w-0">
-          <p className="truncate font-semibold">{name}</p>
-          <p className="truncate text-xs text-muted">
+          <p className="truncate leading-5">{name}</p>
+          <p className="truncate text-[13px] text-muted">
             {subtitle}
             {chat.disappearingSeconds ? " · disappearing messages on" : ""}
           </p>
         </div>
       </button>
 
-      <div className="flex items-center gap-1">
-        {chat.type === "DIRECT" && (
-          <>
-            <button
-              className="icon-btn"
-              title="Voice call"
-              onClick={() => start(chat, "voice")}
-            >
-              <FaPhone />
-            </button>
-            <button
-              className="icon-btn"
-              title="Video call"
-              onClick={() => start(chat, "video")}
-            >
-              <FaVideo />
-            </button>
-          </>
-        )}
-        <Menu label="Chat options" icon={<FaEllipsisV />}>
-          <MenuItem label="Chat info" onClick={() => setDialog("info")} />
-          <MenuItem label="Search" onClick={() => setDialog("search")} />
-          <MenuItem label="Pinned messages" onClick={() => setDialog("pins")} />
-          <MenuItem
-            label="Scheduled messages"
-            onClick={() => setDialog("scheduled")}
-          />
-          <MenuItem
-            label="Disappearing messages"
-            onClick={() => setDialog("timer")}
-          />
-          <MenuItem
-            label={chat.me.pinned ? "Unpin chat" : "Pin chat"}
-            onClick={() => act(() => ChatsService.pin(chat.id, !chat.me.pinned))}
-          />
-          <MenuItem
-            label={chat.me.muted ? "Unmute" : "Mute notifications"}
-            onClick={() => act(() => ChatsService.mute(chat.id, !chat.me.muted))}
-          />
-          <MenuItem
-            label={chat.me.archived ? "Unarchive" : "Archive"}
-            onClick={() =>
-              act(() => ChatsService.archive(chat.id, !chat.me.archived))
-            }
-          />
-        </Menu>
-      </div>
-
-      {dialog === "info" && <ChatInfoModal chat={chat} onClose={close} />}
-      {dialog === "search" && (
-        <SearchModal chats={[chat]} chatId={chat.id} onClose={close} />
+      {chat.type === "DIRECT" && (
+        <>
+          <button
+            className="icon-btn"
+            title="Video call"
+            onClick={() => start(chat, "video")}
+          >
+            <FaVideo size={19} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Voice call"
+            onClick={() => start(chat, "voice")}
+          >
+            <FaPhone size={17} />
+          </button>
+        </>
       )}
+      <button className="icon-btn" title="Search in chat" onClick={onSearch}>
+        <FaSearch size={17} />
+      </button>
+      <Menu label="Chat options" icon={<FaEllipsisV />}>
+        <MenuItem label="Chat info" onClick={onInfo} />
+        <MenuItem label="Search" onClick={onSearch} />
+        <MenuItem label="Pinned messages" onClick={() => setDialog("pins")} />
+        <MenuItem
+          label="Scheduled messages"
+          onClick={() => setDialog("scheduled")}
+        />
+        <MenuItem
+          label="Disappearing messages"
+          onClick={() => setDialog("timer")}
+        />
+        <MenuItem
+          label={chat.me.pinned ? "Unpin chat" : "Pin chat"}
+          onClick={() => act(() => ChatsService.pin(chat.id, !chat.me.pinned))}
+        />
+        <MenuItem
+          label={chat.me.muted ? "Unmute" : "Mute notifications"}
+          onClick={() => act(() => ChatsService.mute(chat.id, !chat.me.muted))}
+        />
+        <MenuItem
+          label={chat.me.archived ? "Unarchive" : "Archive"}
+          onClick={() =>
+            act(() => ChatsService.archive(chat.id, !chat.me.archived))
+          }
+        />
+      </Menu>
+
       {dialog === "pins" && (
         <MessageListModal
           title="Pinned messages"
@@ -190,6 +206,6 @@ export default function ChatHeader({ chat }: { chat: Chat }) {
           ))}
         </Modal>
       )}
-    </div>
+    </header>
   );
 }

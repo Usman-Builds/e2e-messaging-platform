@@ -140,10 +140,10 @@ function Unlock({
   };
 
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-bg p-4">
+    <div className="auth-page">
       <form
         onSubmit={submit}
-        className="flex w-full max-w-sm flex-col gap-3 rounded-xl border border-line bg-panel p-6"
+        className="auth-card"
       >
         <h1 className="text-xl font-semibold">
           {creating ? "Set up encryption" : "Unlock your messages"}

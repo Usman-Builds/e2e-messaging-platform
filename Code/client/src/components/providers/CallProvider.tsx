@@ -10,21 +10,25 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPhone,
-  FaPhoneSlash,
-} from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
+import {
+  audioConstraints,
+  capture,
+  preferRedundantAudio,
+  saveDevice,
+  tuneOpus,
+  videoConstraints,
+} from "@/src/lib/callMedia";
 import { messageContext, decryptJson, encryptJson } from "@/src/lib/crypto";
 import { chatName } from "@/src/lib/format";
+import { playTone } from "@/src/lib/tones";
 import { ChatsService } from "@/src/services/chats.service";
 import { CallsService } from "@/src/services/misc.service";
 import type { Call, Chat } from "@/src/types/api";
 import { useSession } from "./E2EProvider";
 import { useRealtime } from "./RealtimeProvider";
+import CallScreen, { type CallState } from "../call/CallScreen";
 
 type Signal =
   | { kind: "ready" }
@@ -34,7 +38,8 @@ type Signal =
 interface Active {
   call: Call;
   name: string;
-  state: "incoming" | "outgoing" | "connecting" | "connected";
+  state: CallState;
+  connectedAt?: number;
 }
 
 const CallContext = createContext<{
@@ -42,24 +47,6 @@ const CallContext = createContext<{
 }>({ start: () => {} });
 
 export const useCalls = () => useContext(CallContext);
-
-function Video({
-  stream,
-  muted,
-  className,
-}: {
-  stream?: MediaStream;
-  muted?: boolean;
-  className: string;
-}) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.srcObject = stream ?? null;
-  }, [stream]);
-  return (
-    <video ref={ref} autoPlay playsInline muted={muted} className={className} />
-  );
-}
 
 /**
  * WebRTC calls. Media is peer to peer; offers, answers and candidates are
@@ -73,12 +60,14 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const [local, setLocal] = useState<MediaStream>();
   const [remote, setRemote] = useState<MediaStream>();
   const [muted, setMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
   const activeRef = useRef<Active>(undefined);
   const peer = useRef<RTCPeerConnection>(undefined);
   const localRef = useRef<MediaStream>(undefined);
   const candidates = useRef<RTCIceCandidateInit[]>([]);
   // signals are handled one at a time, in arrival order
   const queue = useRef(Promise.resolve());
+  const starting = useRef(false);
 
   useEffect(() => {
     activeRef.current = active;
@@ -95,6 +84,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setLocal(undefined);
     setRemote(undefined);
     setMuted(false);
+    setCameraOff(false);
     void client.invalidateQueries({ queryKey: ["calls"] });
   }, [client]);
 
@@ -123,16 +113,20 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     [keyring, socket],
   );
 
+  /** Everything slow, including the permission prompt, ahead of `connect`. */
+  const prepare = useCallback(async (video: boolean) => {
+    const ice = await CallsService.iceServers();
+    const media = await capture(video);
+    return { ice, media };
+  }, []);
+
   const connect = useCallback(
-    async (call: Call) => {
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: call.type === "VIDEO",
-      });
+    (call: Call, { ice, media }: Awaited<ReturnType<typeof prepare>>) => {
       localRef.current = media;
       setLocal(media);
-      const connection = new RTCPeerConnection(await CallsService.iceServers());
+      const connection = new RTCPeerConnection(ice);
       media.getTracks().forEach((t) => connection.addTrack(t, media));
+      preferRedundantAudio(connection);
       connection.onicecandidate = (e) => {
         if (e.candidate) {
           void send(call, { kind: "ice", candidate: e.candidate.toJSON() });
@@ -141,7 +135,15 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       connection.ontrack = (e) => setRemote(e.streams[0]);
       connection.onconnectionstatechange = () => {
         if (connection.connectionState === "connected") {
-          setActive((a) => a && { ...a, state: "connected" });
+          setActive(
+            (a) =>
+              a && {
+                ...a,
+                state: "connected",
+                // a connection that recovers keeps its original start time
+                connectedAt: a.connectedAt ?? Date.now(),
+              },
+          );
         }
         if (connection.connectionState === "failed") {
           toast.error("The call connection failed");
@@ -155,9 +157,16 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     async (chat: Chat, type: "voice" | "video") => {
-      if (activeRef.current) return;
+      if (activeRef.current || starting.current) return;
+      starting.current = true;
+      let prepared: Awaited<ReturnType<typeof prepare>> | undefined;
+      let placed = false;
       try {
         await keyring.current(chat.id);
+        // the other side must not ring until we can take their answer
+        prepared = await prepare(type === "video");
+        // someone called us while the permission prompt was open
+        if (activeRef.current) return;
         const call = await CallsService.start(type, chat.id);
         const next: Active = {
           call,
@@ -166,13 +175,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         };
         activeRef.current = next;
         setActive(next);
-        await connect(call);
+        placed = true;
+        connect(call, prepared);
       } catch (err) {
         toast.error(errorMessage(err, "Could not start the call"));
-        void hangUp();
+        if (placed) void hangUp();
+      } finally {
+        if (!placed) prepared?.media.getTracks().forEach((t) => t.stop());
+        starting.current = false;
       }
     },
-    [connect, hangUp, keyring, me.id],
+    [prepare, connect, hangUp, keyring, me.id],
   );
 
   const accept = async () => {
@@ -180,7 +193,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     try {
       setActive({ ...active, state: "connecting" });
       activeRef.current = { ...active, state: "connecting" };
-      await connect(active.call);
+      connect(active.call, await prepare(active.call.type === "VIDEO"));
       await CallsService.act(active.call.id, "answer");
       await send(active.call, { kind: "ready" });
     } catch (err) {
@@ -188,6 +201,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       void hangUp();
     }
   };
+
+  // tells the server this side is still here, so it can end abandoned calls
+  const heldCall =
+    active && active.state !== "incoming" ? active.call.id : undefined;
+  useEffect(() => {
+    if (!socket || heldCall === undefined) return;
+    const report = () => socket.emit("call:alive", { callId: heldCall });
+    report();
+    const timer = setInterval(report, 10_000);
+    return () => clearInterval(timer);
+  }, [socket, heldCall]);
 
   useEffect(() => {
     if (!socket) return;
@@ -209,7 +233,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       if (current?.call.id !== call.id) return;
       const over = !["RINGING", "ONGOING"].includes(call.status);
       // answered on another device of ours
-      const elsewhere = call.status === "ONGOING" && current.state === "incoming";
+      const elsewhere =
+        call.status === "ONGOING" && current.state === "incoming";
       if (over || elsewhere) cleanup();
     };
 
@@ -230,12 +255,13 @@ export default function CallProvider({ children }: { children: ReactNode }) {
         messageContext(chatId, event.data.keyVersion),
       );
       if (callId !== current.call.id) return;
+      const describe = async (kind: "offer" | "answer") => {
+        const { type, sdp } = connection.localDescription!;
+        await send(current.call, { kind, sdp: { type, sdp: tuneOpus(sdp) } });
+      };
       if (signal.kind === "ready") {
         await connection.setLocalDescription(await connection.createOffer());
-        await send(current.call, {
-          kind: "offer",
-          sdp: connection.localDescription!.toJSON(),
-        });
+        await describe("offer");
         return;
       }
       if (signal.kind === "ice") {
@@ -252,10 +278,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       }
       if (signal.kind === "offer") {
         await connection.setLocalDescription(await connection.createAnswer());
-        await send(current.call, {
-          kind: "answer",
-          sdp: connection.localDescription!.toJSON(),
-        });
+        await describe("answer");
       }
     };
 
@@ -280,50 +303,80 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     setMuted(!muted);
   };
 
-  const video = active?.call.type === "VIDEO";
-  const labels = {
-    incoming: video ? "Incoming video call" : "Incoming voice call",
-    outgoing: "Calling...",
-    connecting: "Connecting...",
-    connected: "Connected",
+  const toggleCamera = () => {
+    localRef.current?.getVideoTracks().forEach((t) => (t.enabled = cameraOff));
+    setCameraOff(!cameraOff);
   };
+
+  /** Swaps the microphone or camera without renegotiating the call. */
+  const switchDevice = async (
+    kind: "audioinput" | "videoinput",
+    deviceId: string,
+  ) => {
+    const stream = localRef.current;
+    if (!stream) return;
+    const type = kind === "audioinput" ? "audio" : "video";
+    try {
+      const constraints =
+        type === "audio" ? audioConstraints : videoConstraints;
+      const fresh = await navigator.mediaDevices.getUserMedia({
+        [type]: constraints({ exact: deviceId }),
+      });
+      const [track] = fresh.getTracks();
+      const old = stream.getTracks().find((t) => t.kind === type);
+      const sender = peer.current
+        ?.getSenders()
+        .find((s) => s.track?.kind === type);
+      // the call may have ended while the device was opening
+      if (localRef.current !== stream || !old || !sender) {
+        track.stop();
+        return;
+      }
+      track.enabled = old.enabled;
+      await sender.replaceTrack(track);
+      old.stop();
+      const next = new MediaStream([
+        ...stream.getTracks().filter((t) => t !== old),
+        track,
+      ]);
+      localRef.current = next;
+      setLocal(next);
+      saveDevice(kind, deviceId);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not switch device"));
+    }
+  };
+
+  const ringing =
+    active?.state === "incoming"
+      ? "ringtone"
+      : active?.state === "outgoing"
+        ? "dialing"
+        : undefined;
+  useEffect(() => {
+    if (ringing) return playTone(ringing);
+  }, [ringing]);
 
   return (
     <CallContext.Provider value={{ start }}>
       {children}
       {active && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
-          <div className="flex w-full max-w-lg flex-col items-center gap-4 rounded-xl bg-panel p-6">
-            <h2 className="text-lg font-semibold">{active.name}</h2>
-            <p className="text-sm text-muted">{labels[active.state]}</p>
-            <div className={video ? "relative w-full" : "hidden"}>
-              <Video stream={remote} className="w-full rounded-lg bg-black" />
-              <Video
-                muted
-                stream={local}
-                className="absolute bottom-2 right-2 w-28 rounded-lg border border-line bg-black"
-              />
-            </div>
-            <div className="flex gap-3">
-              {active.state === "incoming" ? (
-                <button className="btn flex items-center gap-2" onClick={accept}>
-                  <FaPhone /> Accept
-                </button>
-              ) : (
-                <button className="btn-ghost" onClick={toggleMute}>
-                  {muted ? <FaMicrophoneSlash /> : <FaMicrophone />}
-                </button>
-              )}
-              <button
-                className="btn-danger flex items-center gap-2"
-                onClick={hangUp}
-              >
-                <FaPhoneSlash />
-                {active.state === "incoming" ? "Reject" : "End"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <CallScreen
+          key={active.call.id}
+          name={active.name}
+          state={active.state}
+          video={active.call.type === "VIDEO"}
+          connectedAt={active.connectedAt}
+          local={local}
+          remote={remote}
+          muted={muted}
+          cameraOff={cameraOff}
+          onAccept={accept}
+          onHangUp={hangUp}
+          onMute={toggleMute}
+          onCamera={toggleCamera}
+          onDevice={switchDevice}
+        />
       )}
     </CallContext.Provider>
   );

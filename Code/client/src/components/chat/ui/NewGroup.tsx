@@ -3,14 +3,22 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
+import { FaCheck } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
 import { ChatsService } from "@/src/services/chats.service";
-import Avatar from "../ui/Avatar";
-import Modal from "../ui/Modal";
+import Avatar from "../../ui/Avatar";
+import { Column } from "../../ui/Panel";
 
-export default function NewGroupModal({ onClose }: { onClose: () => void }) {
+export default function NewGroup({
+  onBack,
+  onDone,
+}: {
+  onBack: () => void;
+  /** the group exists; show the chat list again */
+  onDone: () => void;
+}) {
   const router = useRouter();
   const client = useQueryClient();
   const contacts = useContacts();
@@ -29,7 +37,7 @@ export default function NewGroupModal({ onClose }: { onClose: () => void }) {
         memberIds: members,
       });
       void client.invalidateQueries({ queryKey: ["chats"] });
-      onClose();
+      onDone();
       router.push(`/chats/${group.id}`);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -38,28 +46,32 @@ export default function NewGroupModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="New group" onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        <input
-          autoFocus
-          className="field"
-          placeholder="Group name"
-          maxLength={80}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <input
-          className="field"
-          placeholder="Description (optional)"
-          maxLength={500}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-        <div className="max-h-60 overflow-y-auto">
+    <Column title="New group" onBack={onBack}>
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-col gap-3 px-6 py-3">
+          <input
+            autoFocus
+            className="field"
+            placeholder="Group name"
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            className="field"
+            placeholder="Description (optional)"
+            maxLength={500}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <p className="px-6 py-2 text-sm text-accent">Add group members</p>
+        <div className="scroll">
           {contacts.data?.map((c) => (
-            <label key={c.id} className="row cursor-pointer rounded-lg">
+            <label key={c.id} className="row cursor-pointer">
               <input
                 type="checkbox"
+                className="h-4 w-4 accent-[#00a884]"
                 checked={members.includes(c.id)}
                 onChange={(e) =>
                   setMembers(
@@ -69,15 +81,22 @@ export default function NewGroupModal({ onClose }: { onClose: () => void }) {
                   )
                 }
               />
-              <Avatar name={c.name} src={c.avatar} size="sm" />
+              <Avatar name={c.name} src={c.avatar} />
               <span className="truncate">{c.name}</span>
             </label>
           ))}
         </div>
-        <button className="btn" disabled={busy || !name.trim()}>
-          Create group
-        </button>
+        <div className="flex justify-center p-4">
+          <button
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white disabled:opacity-40"
+            aria-label="Create group"
+            title="Create group"
+            disabled={busy || !name.trim()}
+          >
+            <FaCheck size={20} />
+          </button>
+        </div>
       </form>
-    </Modal>
+    </Column>
   );
 }
