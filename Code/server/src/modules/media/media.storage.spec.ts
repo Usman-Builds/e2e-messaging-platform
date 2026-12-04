@@ -28,7 +28,8 @@ describe('MediaStorage on Cloudinary', () => {
     await storage.save('id1', Buffer.from('cipher'));
     const [url, form] = calls[0];
     expect(url).toBe('https://api.cloudinary.com/v1_1/demo/raw/upload');
-    expect(form!.get('public_id')).toBe('privy/id1.bin');
+    // Cloudinary refuses raw files with some extensions, ".bin" among them
+    expect(form!.get('public_id')).toBe('privy/id1-bin');
     expect(form!.get('signature')).toMatch(/^[0-9a-f]{40}$/);
     expect(JSON.stringify([...form!.keys()])).not.toContain('secret');
 
@@ -38,7 +39,7 @@ describe('MediaStorage on Cloudinary', () => {
     }
     expect(Buffer.concat(chunks).toString()).toBe('cipher');
     expect(calls[1][0]).toBe(
-      'https://res.cloudinary.com/demo/raw/upload/privy/id1.bin',
+      'https://res.cloudinary.com/demo/raw/upload/privy/id1-bin',
     );
   });
 

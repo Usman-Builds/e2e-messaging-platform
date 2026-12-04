@@ -96,7 +96,8 @@ export class MediaStorage {
   }
 
   private publicId(id: string, variant: Variant) {
-    return `privy/${id}.${variant}`;
+    // not an extension: Cloudinary refuses raw files ending in ".bin"
+    return `privy/${id}-${variant}`;
   }
 
   private async call(
@@ -119,7 +120,11 @@ export class MediaStorage {
       { method: 'POST', body: form },
     );
     if (!res.ok) {
-      throw new Error(`Cloudinary ${action} failed with status ${res.status}`);
+      // Cloudinary says why in a header, which carries no credentials
+      const reason = res.headers.get('x-cld-error') ?? 'no reason given';
+      throw new Error(
+        `Cloudinary ${action} failed with status ${res.status}: ${reason}`,
+      );
     }
   }
 
