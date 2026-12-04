@@ -428,7 +428,10 @@ export const serialize = (state: ClientState): Bytes =>
   copy(encode(clientStateEncoder, state));
 
 export function deserialize(bytes: Uint8Array): ClientState {
-  const state = decode(clientStateDecoder, bytes);
+  // The decoded state points into the bytes it came from, and using secrets
+  // wipes them. Without a copy, a commit the server turns down would leave the
+  // saved state damaged.
+  const state = decode(clientStateDecoder, copy(bytes));
   if (!state) throw new Error("Stored conversation state is damaged");
   return state;
 }

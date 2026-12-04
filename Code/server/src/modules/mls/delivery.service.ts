@@ -107,9 +107,8 @@ export class DeliveryService {
       [];
     for (const id of deviceIds) {
       const target = missing.find((m) => m.deviceId === id);
-      if (!target) {
-        throw new BadRequestException('That device cannot be added');
-      }
+      // someone else may have added it meanwhile; only missing devices get one
+      if (!target) continue;
       const keyPackage = await this.devices.takeKeyPackage(id);
       // a device that has not published prekeys yet is added later
       if (keyPackage) claimed.push({ ...target, keyPackage });
