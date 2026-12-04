@@ -7,10 +7,15 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/crypto.test.ts",
+    "test": "node --test src/lib/crypto.test.ts src/lib/callMedia.test.ts src/lib/mls/conversation.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@hpke/hybridkem-x-wing": "0.7.1",
+    "@hpke/ml-kem": "0.3.1",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "@tanstack/react-query": "^5.100.6",
     "axios": "^1.15.2",
     "framer-motion": "^12.33.0",
@@ -20,7 +25,8 @@
     "react-dom": "19.2.3",
     "react-hot-toast": "^2.6.0",
     "react-icons": "^5.5.0",
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "^4.8.4",
+    "ts-mls": "2.0.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
