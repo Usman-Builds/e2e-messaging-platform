@@ -122,7 +122,7 @@ export default function E2EProvider({
 
   if (identity.isError || failed) {
     return (
-      <Loading label={failed || "Could not reach the server. Reload to retry."} />
+      <Loading failed={failed || "Could not reach the server. Reload to retry."} />
     );
   }
   if (session) {
@@ -132,7 +132,8 @@ export default function E2EProvider({
       </SessionContext.Provider>
     );
   }
-  if (!identity.data || !locked) return <Loading />;
+  if (!identity.data) return <Loading label="Fetching your keys" />;
+  if (!locked) return <Loading label="Unlocking your messages" />;
   return <Unlock userId={me.id} identity={identity.data} onReady={start} />;
 }
 

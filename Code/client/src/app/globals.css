@@ -212,3 +212,34 @@ label {
 .reaction {
   animation: pop 0.25s ease-out;
 }
+
+/* the loading bar, and the notes under it */
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.sweep {
+  animation: sweep 1.2s ease-in-out infinite;
+}
+.appear {
+  animation: appear 0.4s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sweep {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}

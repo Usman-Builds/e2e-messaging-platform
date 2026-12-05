@@ -3,6 +3,7 @@ self.addEventListener("push", (event) => {
   const data = event.data ? event.data.json() : {};
   event.waitUntil(
     self.registration.showNotification(data.title || "Privy", {
+      icon: "/icon-192.png",
       data: { url: data.url || "/chats" },
       // one per conversation: a later one takes the place of the earlier
       tag: data.url || "/chats",

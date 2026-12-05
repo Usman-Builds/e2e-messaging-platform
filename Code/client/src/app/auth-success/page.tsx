@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import TwoFactorForm from "@/src/components/auth/TwoFactorForm";
+import Loading from "@/src/components/ui/Loading";
 import { setToken } from "@/src/endpoints/api";
 
 /** Lands here after Google sign-in; the result arrives in the URL fragment. */
@@ -30,5 +31,5 @@ export default function AuthSuccessPage() {
   }, []);
 
   if (challenge) return <TwoFactorForm challenge={challenge} onDone={done} />;
-  return <p className="p-6">Signing you in...</p>;
+  return <Loading label="Signing you in" />;
 }
