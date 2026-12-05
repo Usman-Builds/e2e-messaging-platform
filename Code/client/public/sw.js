@@ -4,6 +4,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "Privy", {
       data: { url: data.url || "/chats" },
+      // one per conversation: a later one takes the place of the earlier
+      tag: data.url || "/chats",
     }),
   );
 });

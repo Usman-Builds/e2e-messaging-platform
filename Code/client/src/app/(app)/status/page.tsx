@@ -1,16 +1,17 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useState } from "react";
 import {
   FaCircleNotch,
+  FaEye,
+  FaHeart,
   FaImage,
   FaPlus,
   FaTimes,
-  FaTrash,
 } from "react-icons/fa";
 import toast from "react-hot-toast";
-import Attachment from "@/src/components/chat/ui/Attachment";
+import StoryViewer from "@/src/components/status/StoryViewer";
 import { useSession } from "@/src/components/providers/E2EProvider";
 import Avatar from "@/src/components/ui/Avatar";
 import EmptyState from "@/src/components/ui/EmptyState";
@@ -20,91 +21,10 @@ import { Column } from "@/src/components/ui/Panel";
 import { errorMessage } from "@/src/endpoints/api";
 import { useContacts } from "@/src/hooks/useChats";
 import { time } from "@/src/lib/format";
-import { typeFor, uploadEncrypted } from "@/src/lib/media";
-import { openStory, sealStory } from "@/src/lib/messaging/stories";
+import { uploadEncrypted } from "@/src/lib/media";
+import { sealStory } from "@/src/lib/messaging/stories";
 import { StatusService } from "@/src/services/misc.service";
 import type { Story } from "@/src/types/api";
-
-/** Full-screen story viewer. */
-function Viewer({ story, onClose }: { story: Story; onClose: () => void }) {
-  const { me, messenger } = useSession();
-  const client = useQueryClient();
-  const contacts = useContacts();
-  const content = useQuery({
-    queryKey: ["story", story.id],
-    queryFn: () =>
-      openStory(messenger.device.account, me.id, messenger.trust, {
-        ...story,
-        authorKey: story.user.identityKey,
-        wrappedKey: story.key.wrappedKey,
-      }),
-    retry: false,
-  });
-  const own = story.userId === me.id;
-  const name = own ? "My status" : story.user.name;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const remove = async () => {
-    try {
-      await StatusService.remove(story.id);
-      await client.invalidateQueries({ queryKey: ["status"] });
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  };
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={name}
-      className="dark fixed inset-0 z-50 flex flex-col items-center bg-[#0b141a] p-4 text-[#e9edef]"
-    >
-      <div className="flex w-full max-w-xl items-center gap-3">
-        <Avatar size="sm" name={story.user.name} src={story.user.avatar} />
-        <div className="flex-1">
-          <p>{name}</p>
-          <p className="text-xs text-muted">{time(story.createdAt)}</p>
-        </div>
-        {own && (
-          <button className="icon-btn" title="Delete status" onClick={remove}>
-            <FaTrash />
-          </button>
-        )}
-        <button className="icon-btn" aria-label="Close" onClick={onClose}>
-          <FaTimes />
-        </button>
-      </div>
-      <div className="flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center gap-4 text-center">
-        {content.isError && (
-          <p className="text-muted">{errorMessage(content.error)}</p>
-        )}
-        {content.data?.file && (
-          <Attachment
-            file={content.data.file}
-            type={typeFor(content.data.file.mime)}
-          />
-        )}
-        <p className="whitespace-pre-wrap text-2xl">{content.data?.text}</p>
-      </div>
-      {own && (
-        <p className="text-sm text-muted">
-          Seen by{" "}
-          {story.views
-            .map((v) => contacts.data?.find((c) => c.id === v.userId)?.name)
-            .filter(Boolean)
-            .join(", ") || "nobody yet"}
-        </p>
-      )}
-    </div>
-  );
-}
 
 function Composer({ onClose }: { onClose: () => void }) {
   const { me, messenger } = useSession();
@@ -189,47 +109,85 @@ function Composer({ onClose }: { onClose: () => void }) {
 
 export default function StatusPage() {
   const { me } = useSession();
-  const client = useQueryClient();
   const stories = useQuery({
     queryKey: ["status"],
     queryFn: StatusService.list,
   });
   const [composing, setComposing] = useState(false);
-  const [viewing, setViewing] = useState<Story>();
+  const [viewing, setViewing] = useState<{ userId: number; start: number }>();
+  const close = useCallback(() => setViewing(undefined), []);
   const all = stories.data ?? [];
   const mine = all.filter((s) => s.userId === me.id);
-  const others = all.filter((s) => s.userId !== me.id);
+  // one row per person, with whoever posted last at the top
+  const byPerson = new Map<number, Story[]>();
+  for (const story of all) {
+    if (story.userId === me.id) continue;
+    byPerson.set(story.userId, [...(byPerson.get(story.userId) ?? []), story]);
+  }
+  const people = [...byPerson.values()].sort((a, b) =>
+    b.at(-1)!.createdAt.localeCompare(a.at(-1)!.createdAt),
+  );
 
-  const open = (story: Story) => {
-    setViewing(story);
-    if (!story.viewed && story.userId !== me.id) {
-      void StatusService.view(story.id).then(() =>
-        client.invalidateQueries({ queryKey: ["status"] }),
-      );
-    }
-  };
-
-  const row = (story: Story, label: string) => (
-    <button key={story.id} onClick={() => open(story)} className="row !px-5">
+  const row = (
+    story: Story,
+    label: string,
+    detail: ReactNode,
+    fresh: boolean,
+    start = story.id,
+  ) => (
+    <button
+      key={story.id}
+      onClick={() => setViewing({ userId: story.userId, start })}
+      className="row !px-5"
+    >
       <span
-        className={`rounded-full border-2 p-0.5 ${story.viewed || story.userId === me.id ? "border-muted/50" : "border-accent"}`}
+        className={`rounded-full border-2 p-0.5 ${fresh ? "border-accent" : "border-muted/50"}`}
       >
         <Avatar name={story.user.name} src={story.user.avatar} />
       </span>
-      <span>
-        <span className="block">{label}</span>
-        <span className="text-sm text-muted">{time(story.createdAt)}</span>
+      <span className="min-w-0">
+        <span className="block truncate">{label}</span>
+        <span className="flex items-center gap-1.5 text-sm text-muted">
+          {detail}
+        </span>
       </span>
     </button>
   );
 
-  const section = (title: string, items: Story[]) =>
-    items.length > 0 && (
+  const own = (story: Story) =>
+    row(
+      story,
+      time(story.createdAt),
       <>
-        <p className="px-6 py-3 text-sm text-accent">{title}</p>
-        {items.map((s) => row(s, s.user.name))}
-      </>
+        <FaEye aria-hidden /> {story.views.length}{" "}
+        {story.views.length === 1 ? "view" : "views"}
+        <FaHeart className="ml-2 text-red-500" aria-hidden />
+        {story.views.filter((v) => v.likedAt).length}
+        <span className="sr-only">likes</span>
+      </>,
+      false,
     );
+
+  const section = (title: string, fresh: boolean) => {
+    const items = people.filter((list) => list.some((s) => !s.viewed) === fresh);
+    return (
+      items.length > 0 && (
+        <>
+          <p className="px-6 py-3 text-sm text-accent">{title}</p>
+          {items.map((list) => {
+            const latest = list.at(-1)!;
+            return row(
+              latest,
+              latest.user.name,
+              `${time(latest.createdAt)}${list.length > 1 ? ` · ${list.length} updates` : ""}`,
+              fresh,
+              (list.find((s) => !s.viewed) ?? list[0]).id,
+            );
+          })}
+        </>
+      )
+    );
+  };
 
   const list = (
     <Column
@@ -256,16 +214,13 @@ export default function StatusPage() {
             </span>
           </button>
         ) : (
-          mine.map((s) => row(s, "My status"))
+          <>
+            <p className="px-6 py-3 text-sm text-accent">My status</p>
+            {[...mine].reverse().map(own)}
+          </>
         )}
-        {section(
-          "Recent updates",
-          others.filter((s) => !s.viewed),
-        )}
-        {section(
-          "Viewed updates",
-          others.filter((s) => s.viewed),
-        )}
+        {section("Recent updates", true)}
+        {section("Viewed updates", false)}
       </div>
     </Column>
   );
@@ -281,7 +236,12 @@ export default function StatusPage() {
       </Panes>
       {composing && <Composer onClose={() => setComposing(false)} />}
       {viewing && (
-        <Viewer story={viewing} onClose={() => setViewing(undefined)} />
+        <StoryViewer
+          key={viewing.userId}
+          stories={all.filter((s) => s.userId === viewing.userId)}
+          start={viewing.start}
+          onClose={close}
+        />
       )}
     </>
   );

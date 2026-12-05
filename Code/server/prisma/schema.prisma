@@ -276,6 +276,7 @@ model StatusView {
   status   Status   @relation(fields: [statusId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   viewedAt DateTime @default(now())
+  likedAt  DateTime?
 
   @@id([statusId, userId])
 }

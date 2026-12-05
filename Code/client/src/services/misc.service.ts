@@ -31,6 +31,8 @@ export const StatusService = {
     body: SealedStory & { keys: { userId: number; wrappedKey: string }[] },
   ) => apiClient.post(ENDPOINTS.STATUS.ROOT, body),
   view: async (id: number) => apiClient.post(ENDPOINTS.STATUS.VIEW(id)),
+  like: async (id: number, liked: boolean) =>
+    apiClient.put(ENDPOINTS.STATUS.LIKE(id), { liked }),
   remove: async (id: number) => apiClient.delete(ENDPOINTS.STATUS.ONE(id)),
 };
 

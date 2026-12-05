@@ -43,16 +43,35 @@ export class ChatsService {
   }
 
   async get(userId: number, chatId: number) {
-    const mine = await this.membership.require(userId, chatId);
-    const chat = await this.prisma.conversation.findUniqueOrThrow({
-      where: { id: chatId },
-      include: { participants: { orderBy: { joinedAt: 'asc' } } },
+    await this.membership.require(userId, chatId);
+    const [chat] = await this.describe(userId, { conversationId: chatId });
+    return chat;
+  }
+
+  async list(userId: number) {
+    const chats = await this.describe(userId, {});
+    return chats.sort(
+      (a, b) =>
+        Number(b.me.pinned) - Number(a.me.pinned) ||
+        b.activityAt.getTime() - a.activityAt.getTime(),
+    );
+  }
+
+  /** The user's chats, in a handful of queries however many there are. */
+  private async describe(userId: number, where: { conversationId?: number }) {
+    const rows = await this.prisma.participant.findMany({
+      where: { ...where, userId },
+      include: {
+        conversation: {
+          include: { participants: { orderBy: { joinedAt: 'asc' } } },
+        },
+      },
     });
     const views = await this.access.userViews(
       userId,
-      chat.participants.map((p) => p.userId),
+      rows.flatMap((r) => r.conversation.participants.map((p) => p.userId)),
     );
-    return {
+    return rows.map(({ conversation: chat, ...mine }) => ({
       id: chat.id,
       type: chat.type,
       disappearingSeconds: chat.disappearingSeconds,
@@ -68,22 +87,7 @@ export class ChatsService {
         role: p.role,
         user: views.get(p.userId)!,
       })),
-    };
-  }
-
-  async list(userId: number) {
-    const rows = await this.prisma.participant.findMany({
-      where: { userId },
-      select: { conversationId: true },
-    });
-    const chats = await Promise.all(
-      rows.map((r) => this.get(userId, r.conversationId)),
-    );
-    return chats.sort(
-      (a, b) =>
-        Number(b.me.pinned) - Number(a.me.pinned) ||
-        b.activityAt.getTime() - a.activityAt.getTime(),
-    );
+    }));
   }
 
   /** Per-user flags: archive, pin and mute. */

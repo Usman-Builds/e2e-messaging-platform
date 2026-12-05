@@ -56,6 +56,8 @@ export interface Message {
   reactions: { userId: number; emoji: string }[];
   receipts: Receipt[];
   status: "scheduled" | "pending" | "sent" | "failed";
+  /** it failed for want of a connection, so it is sent again by itself */
+  unsent?: boolean;
   /** read on this device */
   seen: boolean;
   /** the position the server gave it, which every device agrees on */

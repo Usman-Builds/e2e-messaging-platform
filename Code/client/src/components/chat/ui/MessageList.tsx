@@ -40,7 +40,7 @@ export default function MessageList({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
-          className="scroll px-3 py-2 sm:px-[6%]"
+          className="scroll overflow-x-hidden px-3 py-2 sm:px-[6%]"
           onScroll={(e) => {
             const el = e.currentTarget;
             setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 200);

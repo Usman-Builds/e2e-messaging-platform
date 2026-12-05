@@ -147,7 +147,17 @@ export interface Story {
   expiresAt: string;
   key: { wrappedKey: string };
   viewed: boolean;
-  views: { userId: number; viewedAt: string }[];
+  /** by this user */
+  liked: boolean;
+  /** who has seen and liked it, told only to its author */
+  views: StoryView[];
+}
+
+export interface StoryView {
+  userId: number;
+  viewedAt: string;
+  likedAt: string | null;
+  user: UserView;
 }
 
 export type AuthResult =

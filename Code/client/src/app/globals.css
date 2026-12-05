@@ -197,3 +197,18 @@ label {
   background: var(--bubble-out);
   clip-path: polygon(0 0, 100% 0, 0 100%);
 }
+
+/* a reaction arriving */
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+  }
+}
+
+.reaction {
+  animation: pop 0.25s ease-out;
+}

@@ -65,9 +65,13 @@ export default function RealtimeProvider({
       }
     };
 
+    const warn = (error: unknown) => console.warn("Messaging:", error);
+
     // membership changes are applied after a short random delay, so that the
     // devices which could make them do not all try at once
     const queued = new Map<number, ReturnType<typeof setTimeout>>();
+    // and one chat at a time, so that sending never waits behind all of them
+    let reconciling: Promise<unknown> = Promise.resolve();
     const reconcile = (chatId: number) => {
       // not pushed back by further events, or a busy chat would never catch up
       if (queued.has(chatId)) return;
@@ -76,31 +80,45 @@ export default function RealtimeProvider({
         setTimeout(
           () => {
             queued.delete(chatId);
-            void messenger
-              .reconcile(chatId)
-              .catch((error) => console.warn("Messaging:", error));
+            reconciling = reconciling
+              .then(() => messenger.reconcile(chatId))
+              .catch(warn);
           },
           100 + Math.random() * 600,
         ),
       );
     };
+    const resume = () => void messenger.resume().catch(warn);
     const catchUp = async () => {
       await messenger.sync();
+      resume();
       for (const chat of await ChatsService.list()) reconcile(chat.id);
       await messenger.checkLog();
     };
 
     // recover whatever may have been missed while disconnected
     connection.on("ready", () => {
+      // changes may have gone unheard while disconnected
+      messenger.stale();
       void client.invalidateQueries();
       void catchUp().catch((error) => console.warn("Messaging:", error));
     });
-    connection.on("mls:update", ({ chatId }: { chatId: number }) => {
-      refresh(["chats"]);
-      reconcile(chatId);
-    });
+    connection.on("disconnect", () => messenger.stale());
+    connection.on(
+      "mls:update",
+      ({ chatId, kind }: { chatId: number; kind?: "message" }) => {
+        // a message only has to be fetched, which cannot wait
+        if (kind === "message") return void messenger.receive().catch(warn);
+        messenger.stale(chatId);
+        refresh(["chats"]);
+        reconcile(chatId);
+      },
+    );
     connection.on("message:typing", (e) => mark(e.chatId, e.userId, e.typing));
-    connection.on("chat:update", () => refresh(["chats"]));
+    connection.on("chat:update", ({ chatId }: { chatId: number }) => {
+      messenger.stale(chatId);
+      refresh(["chats"]);
+    });
     connection.on("contact:status", () =>
       refresh(["chats"], ["contacts"], ["friend-requests"]),
     );
@@ -115,6 +133,7 @@ export default function RealtimeProvider({
         .then(AuthService.logout);
     });
     connection.on("status:new", () => refresh(["status"]));
+    connection.on("status:activity", () => refresh(["status"]));
     connection.on("call:update", () => refresh(["calls"]));
     connection.on("call:incoming", () => refresh(["calls"]));
 
@@ -123,7 +142,8 @@ export default function RealtimeProvider({
         mark(chatId, 0, false);
         refresh(["messages", chatId]);
       }
-      refresh(["chats"], ["roster"], ["starred"], ["safety"], ["keylog"]);
+      // what this device holds; the server's list of chats has not changed
+      refresh(["chat-summaries"], ["roster"], ["starred"], ["safety"], ["keylog"]);
     });
     // scheduled messages leave and disappearing ones go while the app is open
     const housekeeping = setInterval(() => {
@@ -132,6 +152,9 @@ export default function RealtimeProvider({
         .then(() => messenger.purgeExpired())
         .catch((error) => console.warn("Messaging:", error));
     }, 3000);
+
+    window.addEventListener("online", resume);
+    const retry = setInterval(() => navigator.onLine && resume(), 20_000);
 
     const watch = setInterval(
       () => {
@@ -150,6 +173,8 @@ export default function RealtimeProvider({
       queued.forEach(clearTimeout);
       clearInterval(housekeeping);
       clearInterval(watch);
+      clearInterval(retry);
+      window.removeEventListener("online", resume);
       unsubscribe();
       connection.disconnect();
       setSocket(null);

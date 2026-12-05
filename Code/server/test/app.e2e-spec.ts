@@ -441,6 +441,26 @@ describe('Privy API', () => {
       await api(bob).post(`/status/${res.body.id}/view`).expect(200);
       const mine = await api(ann).get('/status');
       expect(mine.body[0].views).toHaveLength(1);
+      expect(mine.body[0].views[0]).toMatchObject({
+        userId: bob.id,
+        likedAt: null,
+        user: { id: bob.id },
+      });
+
+      const like = (who: typeof bob, liked: boolean) =>
+        api(who).put(`/status/${res.body.id}/like`, { liked });
+      await like(bob, true).expect(200);
+      expect((await api(bob).get('/status')).body[0]).toMatchObject({
+        liked: true,
+        views: [],
+      });
+      expect(
+        (await api(ann).get('/status')).body[0].views[0].likedAt,
+      ).toBeTruthy();
+      await like(bob, false).expect(200);
+      expect((await api(bob).get('/status')).body[0].liked).toBe(false);
+      await like(ann, true).expect(400);
+      await like(cat, true).expect(404);
       await api(bob).delete(`/status/${res.body.id}`).expect(404);
       await api(ann).delete(`/status/${res.body.id}`).expect(200);
     });

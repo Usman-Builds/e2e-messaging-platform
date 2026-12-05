@@ -52,6 +52,8 @@ export function useSession() {
 
 async function startMessenger({ vault, device }: Local) {
   const messenger = new Messenger(server.delivery, vault, device, {
+    // RealtimeProvider says when something has changed
+    freshFor: 60_000,
     lock: crossTabLock(device.userId),
     onError: (error) => console.warn("Messaging:", error),
   });

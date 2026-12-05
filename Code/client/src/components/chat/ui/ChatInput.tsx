@@ -1,6 +1,7 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useRef, useState } from "react";
+import { isAxiosError } from "axios";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import {
   FaClock,
   FaFileAlt,
@@ -54,7 +55,9 @@ export default function ChatInput({
   const { messenger } = useSession();
   const { sendTyping } = useRealtime();
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  /** files being encrypted and uploaded; text goes on being sent meanwhile */
+  const [uploading, setUploading] = useState(0);
+  const input = useRef<HTMLTextAreaElement>(null);
   const [recorder, setRecorder] = useState<MediaRecorder>();
   const [scheduling, setScheduling] = useState(false);
   const [when, setWhen] = useState("");
@@ -62,6 +65,11 @@ export default function ChatInput({
   const media = useRef<HTMLInputElement>(null);
   const documents = useRef<HTMLInputElement>(null);
   const discard = useRef(false);
+
+  // replying, by swipe or menu, is followed by typing
+  useEffect(() => {
+    if (replyTo) input.current?.focus();
+  }, [replyTo]);
 
   /** The message appears at once; a failure leaves it marked for a retry. */
   const deliver = async (
@@ -80,19 +88,19 @@ export default function ChatInput({
   };
 
   const run = async (work: () => Promise<void>) => {
-    setBusy(true);
     try {
       await work();
     } catch (err) {
-      toast.error(errorMessage(err, "Could not send"));
-    } finally {
-      setBusy(false);
+      // with no answer at all, the message itself says it is still waiting
+      if (!(isAxiosError(err) && !err.response)) {
+        toast.error(errorMessage(err, "Could not send"));
+      }
     }
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || busy) return;
+    if (!text.trim()) return;
     const body = text.trim();
     setText("");
     sendTyping(chat.id, false);
@@ -112,16 +120,27 @@ export default function ChatInput({
     });
   };
 
-  const sendFile = (file: Blob, name: string, type?: MessageType) =>
-    run(async () => {
-      const attachment = await uploadEncrypted(file, name);
-      const caption = text.trim() || undefined;
-      setText("");
-      await deliver(
+  const sendFile = async (file: Blob, name: string, type?: MessageType) => {
+    // what is typed now goes with the file; what is typed later is its own
+    const caption = type === "AUDIO" ? undefined : text.trim() || undefined;
+    if (caption) setText("");
+    setUploading((n) => n + 1);
+    let attachment;
+    try {
+      attachment = await uploadEncrypted(file, name);
+    } catch (err) {
+      if (caption) setText((t) => t || caption);
+      return void toast.error(errorMessage(err, "Could not upload"));
+    } finally {
+      setUploading((n) => n - 1);
+    }
+    await run(() =>
+      deliver(
         { text: caption, files: [attachment] },
         type ?? typeFor(attachment.mime),
-      );
-    });
+      ),
+    );
+  };
 
   const pickFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])];
@@ -162,6 +181,11 @@ export default function ChatInput({
   return (
     <>
       {replyTo && <ReplyBar message={replyTo} onCancel={onSent} />}
+      {uploading > 0 && (
+        <p role="status" className="bg-header px-4 pt-2 text-xs text-muted">
+          Sending {uploading > 1 ? `${uploading} files` : "a file"}...
+        </p>
+      )}
       <form
         onSubmit={submit}
         className="flex shrink-0 items-end gap-1 bg-header px-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 md:px-4"
@@ -217,6 +241,7 @@ export default function ChatInput({
               />
             </Menu>
             <textarea
+              ref={input}
               rows={1}
               className="mx-1 max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-lg bg-input px-3 py-2.5 text-[15px] leading-5 outline-none placeholder:text-muted [field-sizing:content]"
               placeholder="Type a message"
@@ -235,7 +260,6 @@ export default function ChatInput({
                   type="button"
                   className="icon-btn"
                   title="Schedule"
-                  disabled={busy}
                   onClick={() => setScheduling(true)}
                 >
                   <FaClock size={18} />
@@ -243,7 +267,6 @@ export default function ChatInput({
                 <button
                   className="icon-btn"
                   title="Send"
-                  disabled={busy}
                   // keeps the keyboard up for the next message
                   onMouseDown={(e) => e.preventDefault()}
                 >
@@ -255,7 +278,6 @@ export default function ChatInput({
                 type="button"
                 className="icon-btn"
                 title="Record voice message"
-                disabled={busy}
                 onClick={record}
               >
                 <FaMicrophone size={20} />

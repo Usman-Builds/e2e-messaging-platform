@@ -53,6 +53,9 @@ export function setupApp(app: NestExpressApplication) {
     origin,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    // the web app is on another origin: without this the browser asks leave
+    // before nearly every request, which doubles the wait
+    maxAge: 86400,
   });
   app.useBodyParser('json', { limit: '1mb' });
   app.useWebSocketAdapter(new CorsIoAdapter(app, origin));

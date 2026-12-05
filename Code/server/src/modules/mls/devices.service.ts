@@ -213,6 +213,10 @@ export class DevicesService {
     if (stored + dto.packages.length > MAX_KEY_PACKAGES) {
       throw new BadRequestException('Too many key packages');
     }
+    // until its first prekeys a device could not be added to anything
+    const first =
+      !stored &&
+      !(await this.prisma.keyPackage.count({ where: { deviceId: device.id } }));
     await this.prisma.$transaction([
       ...(dto.lastResort
         ? [
@@ -232,6 +236,7 @@ export class DevicesService {
         data: dto.packages.map((data) => ({ deviceId: device.id, data })),
       }),
     ]);
+    if (first) await this.announce(user.id);
     return this.countKeyPackages(user);
   }
 
