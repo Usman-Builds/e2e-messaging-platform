@@ -55,10 +55,10 @@ export const STATUS_QUOTE = "status:";
 
 const labels: Record<MessageType, string> = {
   TEXT: "",
-  IMAGE: "📷 Photo",
-  VIDEO: "🎥 Video",
-  FILE: "📄 File",
-  AUDIO: "🎤 Voice message",
+  IMAGE: "Photo",
+  VIDEO: "Video",
+  FILE: "File",
+  AUDIO: "Voice message",
   SYSTEM: "",
 };
 

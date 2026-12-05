@@ -19,6 +19,8 @@ import type { Attachment } from "./types.ts";
 export interface StoryContent {
   text?: string;
   file?: Attachment;
+  /** the colour behind a status of words alone */
+  background?: string;
 }
 
 export interface Recipient {

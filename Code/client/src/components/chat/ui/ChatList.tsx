@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef, useState } from "react";
+import { ReactNode, useRef, useState } from "react";
 import { FaArchive, FaBellSlash, FaChevronDown, FaThumbtack } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
@@ -13,7 +13,6 @@ import {
   chatName,
   listTime,
   peerOf,
-  preview,
 } from "@/src/lib/format";
 import { ChatsService } from "@/src/services/chats.service";
 import type { Chat } from "@/src/types/api";
@@ -23,6 +22,7 @@ import Avatar from "../../ui/Avatar";
 import Menu, { MenuItem } from "../../ui/Menu";
 import SearchInput from "../../ui/SearchInput";
 import Ticks from "../../ui/Ticks";
+import MessagePreview, { DeletedPreview } from "./MessagePreview";
 
 function ChatRow({ chat }: { chat: Chat }) {
   const { me, messenger } = useSession();
@@ -35,17 +35,20 @@ function ChatRow({ chat }: { chat: Chat }) {
   const typers = typing[chat.id]?.length;
   const unread = chat.unreadCount > 0;
 
-  let summary = "";
+  let summary: ReactNode = "";
   if (typers) summary = "typing...";
-  else if (last?.deleted) summary = "🚫 This message was deleted";
+  else if (last?.deleted) summary = <DeletedPreview />;
   else if (last) {
-    summary = preview(last.type, last.content);
-    if (chat.type === "GROUP") {
-      const sender = chat.participants.find((p) => p.user.id === last.senderId);
-      const who =
-        last.senderId === me.id ? "You" : sender?.user.name.split(" ")[0];
-      if (who) summary = `${who}: ${summary}`;
-    }
+    const sender = chat.participants.find((p) => p.user.id === last.senderId);
+    const who =
+      chat.type === "GROUP" &&
+      (last.senderId === me.id ? "You" : sender?.user.name.split(" ")[0]);
+    summary = (
+      <>
+        {who && `${who}: `}
+        <MessagePreview type={last.type} content={last.content} />
+      </>
+    );
   }
 
   const act = async (work: () => Promise<unknown>) => {

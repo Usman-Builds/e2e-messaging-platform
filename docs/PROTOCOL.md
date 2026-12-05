@@ -72,7 +72,7 @@ A random 256-bit key per file. `pad(file)` is encrypted with AES-GCM, additional
 ## Calls
 
 - Offers, answers and candidates are encrypted with the MLS exporter secret (label `privy:call`, context `call:<call id>`), which also serves as additional data.
-- The **call code** is four symbols from the exporter (label `privy:call-code`, context: call id and both DTLS fingerprints, sorted).
+- The **call code** is eight digits (six bytes from the exporter, read as a number, modulo 10^8; label `privy:call-code`, context: call id and both DTLS fingerprints, sorted).
 - One-to-one media is DTLS-SRTP between the two browsers, possibly through a TURN relay.
 
 ## Group calls
@@ -85,13 +85,13 @@ Each participant holds one connection to a forwarding server (Cloudflare Realtim
 - **IV**: 4 random bytes per join, then an 8-byte frame counter. A receiver accepts a counter once, within a window of 4096.
 - A frame that cannot be sealed is not sent; one that cannot be opened is not played.
 - Removing a member makes a new epoch, whose keys they cannot derive. The API also stops forwarding to and from them.
-- The **call code** is four symbols from the exporter (label `privy:call-code`, context `<call id>|group`). It matches for everyone holding the same group keys.
+- The **call code** is eight digits from the exporter, derived the same way (label `privy:call-code`, context `<call id>|group`). It matches for everyone holding the same group keys.
 
 Frames are authenticated as coming from someone in the group, not signed by a particular sender.
 
 ## Stories
 
-A random key encrypts the content (additional data `privy:status:v2|<author>`). It is sealed with HPKE to each contact's story key, an X-Wing pair derived from the account secret and signed by the account key. The author signs `privy:status:v2|author|iv|ciphertext|mediaId` with the account key.
+A random key encrypts the content (additional data `privy:status:v2|<author>`): `{ text?, file?, background? }`, where `background` is one of a fixed list of colours behind a status of words alone, and anything else is ignored. Text and drawings added to a picture are painted into it before it is encrypted. It is sealed with HPKE to each contact's story key, an X-Wing pair derived from the account secret and signed by the account key. The author signs `privy:status:v2|author|iv|ciphertext|mediaId` with the account key.
 
 A reply to a story is an ordinary message in the chat with its author, whose quote has the id `status:<story id>`. Views and likes are not encrypted: the server records who saw or liked which story, and when, and tells only the author.
 

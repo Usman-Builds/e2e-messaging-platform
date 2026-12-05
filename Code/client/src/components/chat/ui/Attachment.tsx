@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { FaDownload, FaFile } from "react-icons/fa";
+import { FaDownload, FaFile, FaPlay } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
 import { downloadDecrypted, saveBlob } from "@/src/lib/media";
@@ -88,7 +88,13 @@ export default function Attachment({
           />
         ) : (
           <button className="btn-ghost" onClick={() => setPlay(true)}>
-            {play ? "Decrypting..." : "▶ Play video"}
+            {play ? (
+              "Decrypting..."
+            ) : (
+              <span className="flex items-center justify-center gap-2">
+                <FaPlay size={11} aria-hidden /> Play video
+              </span>
+            )}
           </button>
         ))}
       {!voiceNote && (

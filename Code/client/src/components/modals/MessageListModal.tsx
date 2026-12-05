@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { chatName, preview, time } from "@/src/lib/format";
+import { chatName, time } from "@/src/lib/format";
+import MessagePreview from "@/src/components/chat/ui/MessagePreview";
 import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Modal from "../ui/Modal";
@@ -32,7 +33,7 @@ function Row({
           {time(message.scheduledFor ?? message.sentAt)}
         </p>
         <p className="truncate text-sm">
-          {preview(message.type, message.content)}
+          <MessagePreview type={message.type} content={message.content} />
         </p>
       </Link>
       {action && (

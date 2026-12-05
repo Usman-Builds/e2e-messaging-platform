@@ -1,111 +1,19 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, ReactNode, useCallback, useState } from "react";
-import {
-  FaCircleNotch,
-  FaEye,
-  FaHeart,
-  FaImage,
-  FaPlus,
-  FaTimes,
-} from "react-icons/fa";
-import toast from "react-hot-toast";
+import { useQuery } from "@tanstack/react-query";
+import { ReactNode, useCallback, useState } from "react";
+import { FaCircleNotch, FaEye, FaPlus } from "react-icons/fa";
+import StoryComposer from "@/src/components/status/StoryComposer";
 import StoryViewer from "@/src/components/status/StoryViewer";
 import { useSession } from "@/src/components/providers/E2EProvider";
 import Avatar from "@/src/components/ui/Avatar";
 import EmptyState from "@/src/components/ui/EmptyState";
-import Modal from "@/src/components/ui/Modal";
+import Heart from "@/src/components/ui/Heart";
 import Panes from "@/src/components/ui/Panes";
 import { Column } from "@/src/components/ui/Panel";
-import { errorMessage } from "@/src/endpoints/api";
-import { useContacts } from "@/src/hooks/useChats";
 import { time } from "@/src/lib/format";
-import { uploadEncrypted } from "@/src/lib/media";
-import { sealStory } from "@/src/lib/messaging/stories";
 import { StatusService } from "@/src/services/misc.service";
 import type { Story } from "@/src/types/api";
-
-function Composer({ onClose }: { onClose: () => void }) {
-  const { me, messenger } = useSession();
-  const client = useQueryClient();
-  const contacts = useContacts();
-  const [text, setText] = useState("");
-  const [file, setFile] = useState<File>();
-  const [busy, setBusy] = useState(false);
-
-  const post = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await StatusService.create(
-        await sealStory(
-          messenger.device.account,
-          me.id,
-          messenger.trust,
-          contacts.data ?? [],
-          {
-            text: text.trim() || undefined,
-            file: file ? await uploadEncrypted(file, file.name) : undefined,
-          },
-        ),
-      );
-      await client.invalidateQueries({ queryKey: ["status"] });
-      toast.success("Status posted");
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title="New status" onClose={onClose}>
-      <form onSubmit={post} className="flex flex-col gap-3">
-        <textarea
-          autoFocus
-          rows={4}
-          className="field"
-          placeholder="Share an update. It disappears after 24 hours."
-          maxLength={1000}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        {file ? (
-          <div className="flex items-center gap-3 rounded-lg bg-bg px-3 py-2 text-sm">
-            <FaImage className="shrink-0 text-accent" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{file.name}</span>
-            <button
-              type="button"
-              className="icon-btn !h-7 !w-7"
-              title="Remove attachment"
-              aria-label="Remove attachment"
-              onClick={() => setFile(undefined)}
-            >
-              <FaTimes />
-            </button>
-          </div>
-        ) : (
-          <label className="btn-ghost flex cursor-pointer items-center justify-center gap-2 focus-within:ring-2 focus-within:ring-accent">
-            <FaImage aria-hidden /> Add a photo or video
-            <input
-              type="file"
-              accept="image/*,video/*"
-              className="sr-only"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
-          </label>
-        )}
-        <button
-          className="btn self-end"
-          disabled={busy || !contacts.data || (!text.trim() && !file)}
-        >
-          {busy ? "Posting..." : "Post"}
-        </button>
-      </form>
-    </Modal>
-  );
-}
 
 export default function StatusPage() {
   const { me } = useSession();
@@ -161,7 +69,7 @@ export default function StatusPage() {
       <>
         <FaEye aria-hidden /> {story.views.length}{" "}
         {story.views.length === 1 ? "view" : "views"}
-        <FaHeart className="ml-2 text-red-500" aria-hidden />
+        <Heart filled className="ml-2" />
         {story.views.filter((v) => v.likedAt).length}
         <span className="sr-only">likes</span>
       </>,
@@ -234,7 +142,7 @@ export default function StatusPage() {
           text="Share photos, videos and text that disappear after 24 hours. Only your contacts can see them."
         />
       </Panes>
-      {composing && <Composer onClose={() => setComposing(false)} />}
+      {composing && <StoryComposer onClose={() => setComposing(false)} />}
       {viewing && (
         <StoryViewer
           key={viewing.userId}

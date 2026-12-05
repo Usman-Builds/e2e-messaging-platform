@@ -6,9 +6,7 @@ import {
   FaChevronLeft,
   FaChevronRight,
   FaEye,
-  FaHeart,
   FaPaperPlane,
-  FaRegHeart,
   FaTimes,
   FaTrash,
 } from "react-icons/fa";
@@ -20,17 +18,19 @@ import { openStory, type StoryContent } from "@/src/lib/messaging/stories";
 import { ChatsService } from "@/src/services/chats.service";
 import { StatusService } from "@/src/services/misc.service";
 import type { Story } from "@/src/types/api";
-import Attachment from "../chat/ui/Attachment";
 import { useSession } from "../providers/E2EProvider";
 import Avatar from "../ui/Avatar";
 import { ask } from "../ui/Confirm";
+import Heart from "../ui/Heart";
+import { background } from "./colors";
 import StoryActivity from "./StoryActivity";
+import StoryMedia from "./StoryMedia";
 
 /** What a reply shows of the status it answers. */
 function excerpt(content: StoryContent) {
   if (content.text) return content.text.slice(0, 300);
   const kind = content.file && typeFor(content.file.mime);
-  return kind === "VIDEO" ? "🎥 Video" : "📷 Photo";
+  return kind === "VIDEO" ? "Video" : "Photo";
 }
 
 /** The reply box and like button under someone else's status. */
@@ -116,11 +116,11 @@ function Respond({
         title={story.liked ? "Remove like" : "Like"}
         onClick={like}
       >
-        {story.liked ? (
-          <FaHeart size={24} className="reaction text-red-500" />
-        ) : (
-          <FaRegHeart size={24} />
-        )}
+        <Heart
+          filled={story.liked}
+          size={28}
+          className={story.liked ? "reaction" : ""}
+        />
       </button>
     </div>
   );
@@ -230,7 +230,7 @@ export default function StoryViewer({
       role="dialog"
       aria-modal="true"
       aria-label={name}
-      className="dark fixed inset-0 z-[45] flex bg-[#0b141a] text-[#e9edef]"
+      className="dark fixed inset-0 z-[45] flex bg-black text-[#e9edef]"
     >
       <div className="flex min-w-0 flex-1 flex-col items-center gap-3 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] short:gap-1 short:pt-2">
         <div className="flex w-full max-w-xl gap-1" aria-hidden>
@@ -256,26 +256,40 @@ export default function StoryViewer({
             <FaTimes />
           </button>
         </div>
-        <div className="relative flex min-h-0 w-full max-w-xl flex-1 flex-col">
-          <div className="scroll flex flex-col items-center gap-4 px-10 text-center [&_img]:!max-h-[60dvh] [&_video]:!max-h-[60dvh]">
-            {/* centred while it fits, scrollable once it does not */}
-            <div className="my-auto flex max-w-full flex-col items-center gap-4">
-              {content.isPending && <p className="text-muted">Decrypting...</p>}
-              {content.isError && (
-                <p className="text-muted">{errorMessage(content.error)}</p>
-              )}
-              {content.data?.file && (
-                <Attachment
+        {/* as wide as the screen allows: the picture is shown whole within it */}
+        <div className="relative -mx-4 flex min-h-0 flex-1 flex-col self-stretch">
+          {content.isPending && <p className="m-auto text-muted">Decrypting...</p>}
+          {content.isError && (
+            <p className="m-auto px-6 text-center text-muted">
+              {errorMessage(content.error)}
+            </p>
+          )}
+          {content.data?.file && (
+            <>
+              <div className="relative flex min-h-0 flex-1 bg-black">
+                <StoryMedia
                   key={content.data.file.mediaId}
                   file={content.data.file}
-                  type={typeFor(content.data.file.mime)}
                 />
+              </div>
+              {content.data.text && (
+                <p className="max-h-[22dvh] shrink-0 overflow-y-auto whitespace-pre-wrap break-words px-6 pt-2 text-center short:text-sm">
+                  {content.data.text}
+                </p>
               )}
-              <p className="max-w-full whitespace-pre-wrap break-words text-2xl short:text-lg">
-                {content.data?.text}
+            </>
+          )}
+          {content.data && !content.data.file && (
+            <div
+              className="scroll mx-auto flex w-full max-w-3xl flex-col px-12 py-4 text-center text-white sm:rounded-2xl"
+              style={{ background: background(content.data.background) }}
+            >
+              {/* centred while it fits, scrollable once it does not */}
+              <p className="my-auto whitespace-pre-wrap break-words text-3xl short:text-xl">
+                {content.data.text}
               </p>
             </div>
-          </div>
+          )}
           {index > 0 && arrow(-1, "Previous status", <FaChevronLeft />)}
           {index < stories.length - 1 &&
             arrow(1, "Next status", <FaChevronRight />)}
@@ -290,7 +304,7 @@ export default function StoryViewer({
               <span className="sr-only">views</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <FaHeart className="text-red-500" aria-hidden /> {likes}
+              <Heart filled /> {likes}
               <span className="sr-only">likes</span>
             </span>
           </button>

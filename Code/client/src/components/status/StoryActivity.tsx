@@ -1,7 +1,7 @@
-import { FaHeart } from "react-icons/fa";
 import { time } from "@/src/lib/format";
 import type { StoryView } from "@/src/types/api";
 import Avatar from "../ui/Avatar";
+import Heart from "../ui/Heart";
 
 /** Those who liked it first, then the most recent. */
 const order = (a: StoryView, b: StoryView) =>
@@ -16,7 +16,7 @@ export default function StoryActivity({ views }: { views: StoryView[] }) {
       <p className="flex items-center gap-3 border-b border-line px-5 py-3 text-sm">
         <span className="flex-1 font-medium">Seen by {views.length}</span>
         <span className="flex items-center gap-1.5 text-muted">
-          <FaHeart className="text-red-500" aria-hidden />
+          <Heart filled />
           {likes} {likes === 1 ? "like" : "likes"}
         </span>
       </p>
@@ -31,7 +31,7 @@ export default function StoryActivity({ views }: { views: StoryView[] }) {
               </span>
             </span>
             {view.likedAt && (
-              <FaHeart className="shrink-0 text-red-500" title="Liked" />
+              <Heart filled size={18} className="shrink-0" title="Liked" />
             )}
           </li>
         ))}
