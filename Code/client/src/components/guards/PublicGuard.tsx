@@ -13,7 +13,7 @@ export default function PublicPageGuard({ children }: { children: ReactNode }) {
     if (user) router.replace(user.isUsername ? "/chats" : "/username");
   }, [user, router]);
 
-  if (loading) return <Loading />;
-  if (user) return null;
+  if (loading) return <Loading label="Getting things ready" />;
+  if (user) return <Loading label="Opening your chats" />;
   return children;
 }

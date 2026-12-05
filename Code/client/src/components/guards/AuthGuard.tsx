@@ -22,7 +22,7 @@ export default function AuthGuard({
     else if (needsUsername) router.replace("/username");
   }, [user, loading, needsUsername, router]);
 
-  if (loading) return <Loading />;
-  if (!user || needsUsername) return null;
+  if (loading) return <Loading label="Checking your sign-in" />;
+  if (!user || needsUsername) return <Loading label="Taking you there" />;
   return children;
 }
