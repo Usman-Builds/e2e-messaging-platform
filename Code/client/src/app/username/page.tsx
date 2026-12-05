@@ -24,7 +24,7 @@ export default function UsernamePage() {
   const [checking, setChecking] = useState(false);
   const [available, setAvailable] = useState<boolean | null>(null);
 
-  // 🔍 check username availability (debounced)
+  // check username availability (debounced)
   useEffect(() => {
     if (username.length < 3) return;
 
@@ -88,7 +88,7 @@ export default function UsernamePage() {
             className="field"
           />
 
-          {/* 🔥 Availability feedback */}
+          {/* availability feedback */}
           {username.length >= 3 && (
             <p className="text-sm text-center">
               {checking && <span className="text-muted">Checking...</span>}

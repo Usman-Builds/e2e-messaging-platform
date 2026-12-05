@@ -14,7 +14,6 @@ import {
 } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { preview } from "@/src/lib/format";
 import { typeFor, uploadEncrypted } from "@/src/lib/media";
 import type { Chat, Content, Message, MessageType } from "@/src/types/api";
 import Menu, { MenuItem } from "../../ui/Menu";
@@ -22,6 +21,7 @@ import Modal from "../../ui/Modal";
 import { useSession } from "../../providers/E2EProvider";
 import { useRealtime } from "../../providers/RealtimeProvider";
 import EmojiPicker from "./EmojiPicker";
+import MessagePreview from "./MessagePreview";
 
 function ReplyBar({
   message,
@@ -34,7 +34,7 @@ function ReplyBar({
     <div className="flex items-center gap-2 bg-header px-4 pt-2 text-sm">
       <div className="min-w-0 flex-1 rounded-lg border-l-4 border-accent bg-input px-3 py-2">
         <p className="text-xs text-accent">Replying to</p>
-        <p className="truncate">{preview(message.type, message.content)}</p>
+        <p className="truncate"><MessagePreview type={message.type} content={message.content} /></p>
       </div>
       <button className="icon-btn" onClick={onCancel} aria-label="Cancel reply">
         <FaTimes />

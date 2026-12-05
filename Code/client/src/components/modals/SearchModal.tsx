@@ -4,7 +4,8 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { chatName, preview, time } from "@/src/lib/format";
+import { chatName, time } from "@/src/lib/format";
+import MessagePreview from "@/src/components/chat/ui/MessagePreview";
 import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../providers/E2EProvider";
 import Modal from "../ui/Modal";
@@ -28,7 +29,7 @@ function Result({
       <p className="text-xs text-muted">
         {chat ? chatName(chat, me.id) : "Chat"} · {time(hit.sentAt)}
       </p>
-      <p className="truncate text-sm">{preview(hit.type, hit.content)}</p>
+      <p className="truncate text-sm"><MessagePreview type={hit.type} content={hit.content} /></p>
     </Link>
   );
 }

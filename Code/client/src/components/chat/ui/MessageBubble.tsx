@@ -10,16 +10,16 @@ import {
   FaThumbtack,
 } from "react-icons/fa";
 import { MdTimer } from "react-icons/md";
-import { clock, memberName, preview, senderColor } from "@/src/lib/format";
+import { clock, memberName, senderColor } from "@/src/lib/format";
 import type { Chat, Message } from "@/src/types/api";
 import { useSwipeReply } from "@/src/hooks/useSwipeReply";
 import { useSession } from "../../providers/E2EProvider";
 import Menu, { MenuItem } from "../../ui/Menu";
+import ReactionIcon, { REACTIONS, reactionName } from "../../ui/Reaction";
 import Ticks from "../../ui/Ticks";
 import Attachment from "./Attachment";
+import MessagePreview from "./MessagePreview";
 import { STATUS_QUOTE } from "@/src/lib/format";
-
-const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 export interface MessageActions {
   reply: (message: Message) => void;
@@ -46,7 +46,11 @@ function Quote({ chat, message }: { chat: Chat; message: Message }) {
         {quoted.id.startsWith(STATUS_QUOTE) && " · Status"}
       </p>
       <p className="line-clamp-2 text-muted">
-        {gone ? "Message deleted" : preview(quoted.type, quoted.content)}
+        {gone ? (
+          "Message deleted"
+        ) : (
+          <MessagePreview type={quoted.type} content={quoted.content} />
+        )}
       </p>
     </blockquote>
   );
@@ -171,9 +175,13 @@ export default function MessageBubble({
                   key={emoji}
                   className={`reaction whitespace-nowrap rounded-full border bg-bubble-in px-1.5 text-xs leading-5 shadow-sm touch:px-2.5 touch:leading-6 ${mine ? "border-accent" : "border-line"}`}
                   title={names(users)}
+                  aria-label={`${reactionName(emoji)} ${users.length}`}
+                  aria-pressed={mine}
                   onClick={() => actions.react(message, emoji, !mine)}
                 >
-                  {emoji} {users.length}
+                  <span className="flex items-center gap-1">
+                    <ReactionIcon value={emoji} size={13} /> {users.length}
+                  </span>
                 </button>
               );
             })}
@@ -191,19 +199,21 @@ export default function MessageBubble({
             {!message.deleted && sent && (
               <>
                 <div className="flex justify-between px-3 py-2">
-                  {REACTIONS.map((emoji) => (
+                  {REACTIONS.map(({ value, name }) => (
                     <button
-                      key={emoji}
-                      className="text-xl transition hover:scale-125 max-md:p-1 max-md:text-3xl short:p-1 short:text-3xl md:touch:text-2xl"
+                      key={value}
+                      aria-label={name}
+                      title={name}
+                      className="rounded-full p-1 text-xl transition hover:scale-125 hover:bg-hover max-md:p-1.5 max-md:text-[28px] short:p-1.5 short:text-[28px] md:touch:text-2xl"
                       onClick={() =>
                         actions.react(
                           message,
-                          emoji,
-                          !reactions.get(emoji)?.includes(me.id),
+                          value,
+                          !reactions.get(value)?.includes(me.id),
                         )
                       }
                     >
-                      {emoji}
+                      <ReactionIcon value={value} />
                     </button>
                   ))}
                 </div>

@@ -128,11 +128,6 @@ export interface MediaSender {
 
 export const senderId = (s: MediaSender) => `${s.userId}:${s.deviceId}:${s.joinKey}`;
 
-const CALL_SYMBOLS = [
-  ..."🐶🐱🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🐦🦆🦉🐺🐗🐴🦄🐝🦋🐌🐞🐢🐍🐙🦀🐠🐬🐳",
-  ..."🌵🌲🌴🍀🍁🍄🌻🌹🌙⭐🔥🌈⚡⛄🌊🍎🍌🍇🍓🍒🍍🥕🌽🍞🧀🍕🎂🍩⚽🎸🚀🔑",
-];
-
 const unique = <T>(values: T[]) => [...new Set(values)];
 
 export class Messenger {
@@ -1460,17 +1455,20 @@ export class Messenger {
     return JSON.parse(new TextDecoder().decode(plain)) as T;
   }
 
-  private async symbols(state: ClientState, context: string) {
-    const bytes = await exportSecret(state, "privy:call-code", context, 4);
-    return [...bytes].map((b) => CALL_SYMBOLS[b % CALL_SYMBOLS.length]).join(" ");
+  /** Eight digits derived from the group's keys, easy to read out. */
+  private async digits(state: ClientState, context: string) {
+    const bytes = await exportSecret(state, "privy:call-code", context, 6);
+    const value = bytes.reduce((sum, byte) => sum * 256 + byte, 0);
+    const code = String(value % 100_000_000).padStart(8, "0");
+    return `${code.slice(0, 4)} ${code.slice(4)}`;
   }
 
   /**
-   * Four symbols that match on both sides only if both hold the same group keys
+   * A code that matches on both sides only if both hold the same group keys
    * and see the same media encryption certificates.
    */
   async callCode(chatId: number, callId: number, fingerprints: string[]) {
-    return this.symbols(
+    return this.digits(
       await this.secret(chatId),
       `${callId}|${[...fingerprints].sort().join("|")}`,
     );
@@ -1507,7 +1505,7 @@ export class Messenger {
       epoch: epoch(state),
       keys,
       /** matches for everyone holding the same keys */
-      code: await this.symbols(state, `${callId}|group`),
+      code: await this.digits(state, `${callId}|group`),
     };
   }
 }

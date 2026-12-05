@@ -3,7 +3,8 @@
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "@/src/endpoints/api";
-import { preview, time } from "@/src/lib/format";
+import { time } from "@/src/lib/format";
+import MessagePreview from "@/src/components/chat/ui/MessagePreview";
 import type { Chat, Message } from "@/src/types/api";
 import { useSession } from "../../providers/E2EProvider";
 import { SidePanel } from "../../ui/Panel";
@@ -57,7 +58,7 @@ export default function SearchPanel({
         <div key={message.id} className="border-b border-line pb-2">
           <p className="text-xs text-muted">{time(message.sentAt)}</p>
           <p className="break-words text-sm">
-            {preview(message.type, message.content)}
+            <MessagePreview type={message.type} content={message.content} />
           </p>
         </div>
       ))}
