@@ -15,6 +15,9 @@ export type NotificationType =
   | 'STATUS'
   | 'DEVICE';
 
+/** Unread chats are shown on the chats themselves, not listed one by one. */
+const listed = { type: { notIn: ['MESSAGE', 'GROUP_MESSAGE'] } };
+
 const titles: Record<NotificationType, string> = {
   MESSAGE: 'New message',
   GROUP_MESSAGE: 'New group message',
@@ -52,14 +55,16 @@ export class NotificationsService {
       if (!enabled) return;
     }
 
-    // Unread message notifications collapse into one per conversation.
-    const existing = isMessage
+    // Unread notifications collapse into one per conversation, or per author
+    // of statuses.
+    const same = isMessage ? 'chatId' : type === 'STATUS' ? 'userId' : null;
+    const existing = same
       ? await this.prisma.notification.findFirst({
           where: {
             userId,
             type,
             readAt: null,
-            data: { path: ['chatId'], equals: data.chatId },
+            data: { path: [same], equals: data[same] },
           },
         })
       : null;
@@ -81,7 +86,8 @@ export class NotificationsService {
 
     this.realtime.emitToUser(userId, 'notification:new', notification);
 
-    if (!this.realtime.isOnline(userId)) {
+    // once until it has been read, however much follows
+    if (!existing && !this.realtime.isOnline(userId)) {
       const url = data.chatId ? `/chats/${data.chatId as number}` : '/chats';
       void this.delivery
         .deliver(userId, titles[type], url)
@@ -92,11 +98,13 @@ export class NotificationsService {
   async list(userId: number) {
     const [items, unread] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { userId },
+        where: { userId, ...listed },
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
-      this.prisma.notification.count({ where: { userId, readAt: null } }),
+      this.prisma.notification.count({
+        where: { userId, readAt: null, ...listed },
+      }),
     ]);
     return { items, unread };
   }

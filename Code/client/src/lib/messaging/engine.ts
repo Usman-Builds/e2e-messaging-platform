@@ -92,12 +92,22 @@ export interface Options {
   lock?: <T>(work: () => Promise<T>) => Promise<T>;
   onError?: (error: unknown) => void;
   now?: () => number;
+  /**
+   * For how long a group that was just checked against the server is used again
+   * without asking. Only for callers that call `stale` when told of a change.
+   * The server still refuses anything sent to a group that has moved on.
+   */
+  freshFor?: number;
+  /** how long delivery receipts are gathered before going out together */
+  receiptDelay?: number;
 }
 
 export interface Draft {
   type: MessageType;
   content: Content;
   replyTo?: string;
+  /** quotes something that is not a message of this chat, such as a status */
+  quoted?: Quote;
   forwarded?: boolean;
   scheduledFor?: string;
 }
@@ -137,6 +147,17 @@ export class Messenger {
   private listeners = new Set<(chatId?: number) => void>();
   /** delivery receipts owed, per chat */
   private owed = new Map<number, string[]>();
+  /** chats recently checked against the server, with what it said */
+  private checked = new Map<number, { info: ChatInfo; at: number }>();
+  /** what is waiting to be sent, one line per chat, in the order asked */
+  private lines = new Map<number, Promise<unknown>>();
+  /** ids of messages this instance is sending */
+  private sending = new Set<string>();
+  /** serialises changes to stored messages */
+  private writes: Promise<unknown> = Promise.resolve();
+  private acked: Promise<unknown> = Promise.resolve();
+  private receiving?: { again: boolean; done: Promise<void> };
+  private receiptTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     api: DeliveryApi,
@@ -189,6 +210,46 @@ export class Messenger {
     this.options.onError?.(error);
   }
 
+  /** Runs `work` after whatever was queued for this chat before it. */
+  private inOrder<T>(chatId: number, work: () => Promise<T>): Promise<T> {
+    const result = (this.lines.get(chatId) ?? Promise.resolve()).then(work);
+    this.lines.set(
+      chatId,
+      result.catch(() => undefined),
+    );
+    return result;
+  }
+
+  /**
+   * Something about a chat may have changed on the server, or, without an id,
+   * about any of them: it is checked again before the next thing is sent.
+   */
+  stale(chatId?: number) {
+    if (chatId === undefined) this.checked.clear();
+    else this.checked.delete(chatId);
+  }
+
+  private recent(chatId: number) {
+    const hit = this.checked.get(chatId);
+    return hit && this.now() - hit.at < (this.options.freshFor ?? 0)
+      ? hit.info
+      : undefined;
+  }
+
+  private async info(chatId: number) {
+    return this.recent(chatId) ?? this.api.chat(chatId);
+  }
+
+  /** The group as stored, if it was checked recently enough to send with. */
+  private async ready(chatId: number) {
+    if (!this.recent(chatId)) return undefined;
+    const group = await this.group(chatId);
+    if (!group || group.lost || group.pending) return undefined;
+    // due for fresh keys: that takes the full check
+    if (this.now() - (group.refreshed ?? 0) > REFRESH_MS) return undefined;
+    return group;
+  }
+
   // ---------------------------------------------------------------- set-up
 
   /** Registers this device and makes sure others can add it while it is away. */
@@ -235,13 +296,47 @@ export class Messenger {
   /** Processes everything waiting on the server. */
   async sync() {
     await this.lock(() => this.drain());
+    await this.acked;
     await this.sendReceipts();
     await this.shareDetails();
+  }
+
+  /**
+   * Like `sync`, for when the server says something arrived: calls made while
+   * one is running are folded into one more pass, and what is owed in return
+   * goes out afterwards so that it holds nothing up.
+   */
+  receive(): Promise<void> {
+    if (this.receiving) {
+      this.receiving.again = true;
+      return this.receiving.done;
+    }
+    const running = { again: false, done: Promise.resolve() };
+    this.receiving = running;
+    running.done = (async () => {
+      try {
+        do {
+          running.again = false;
+          await this.lock(() => this.drain());
+        } while (running.again);
+      } finally {
+        this.receiving = undefined;
+      }
+      this.receiptTimer ??= setTimeout(() => {
+        this.receiptTimer = undefined;
+        void this.sendReceipts()
+          .then(() => this.shareDetails())
+          .catch((err) => this.report(err));
+      }, this.options.receiptDelay ?? 400);
+    })();
+    return running.done;
   }
 
   private async drain() {
     let joined = false;
     for (;;) {
+      // or the server would hand us again what we are still confirming
+      await this.acked;
       const { deliveries, more } = await this.api.sync();
       const upTo = new Map<number, number>();
       for (const delivery of deliveries) {
@@ -257,9 +352,10 @@ export class Messenger {
         this.emit(delivery.chatId);
       }
       if (upTo.size) {
-        await this.api.ack(
-          [...upTo].map(([chatId, id]) => ({ chatId, upTo: id })),
-        );
+        // everything is stored: nothing here waits for the server to hear it
+        this.acked = this.api
+          .ack([...upTo].map(([chatId, id]) => ({ chatId, upTo: id })))
+          .catch((err) => this.report(err));
       }
       if (!more || !deliveries.length) break;
     }
@@ -470,6 +566,25 @@ export class Messenger {
     return this.vault.put("msg", `${message.chatId}:${message.id}`, message);
   }
 
+  /**
+   * Changes a stored message. Changes are made one at a time, each to what the
+   * one before left, so that none of them is lost.
+   */
+  private edit(
+    chatId: number,
+    id: string,
+    change: (message: Message) => Message | undefined,
+  ) {
+    const result = this.writes.then(async () => {
+      const message = await this.find(chatId, id);
+      const next = message && change(message);
+      if (next) await this.put(next);
+      return next;
+    });
+    this.writes = result.catch(() => undefined);
+    return result;
+  }
+
   private async apply(
     group: Group,
     sender: Member,
@@ -513,14 +628,14 @@ export class Messenger {
     }
     if (payload.t === "receipt") {
       for (const id of payload.ids.slice(0, 500)) {
-        const message = await this.find(chatId, id);
-        if (!message) continue;
-        if (sender.userId === this.me) {
-          if (payload.kind === "read") await this.put({ ...message, seen: true });
-        } else if (message.senderId === this.me) {
+        await this.edit(chatId, id, (message) => {
+          if (sender.userId === this.me) {
+            return payload.kind === "read" ? { ...message, seen: true } : undefined;
+          }
+          if (message.senderId !== this.me) return undefined;
           const others = message.receipts.filter((r) => r.userId !== sender.userId);
           const old = message.receipts.find((r) => r.userId === sender.userId);
-          await this.put({
+          return {
             ...message,
             receipts: [
               ...others,
@@ -532,8 +647,8 @@ export class Messenger {
                   (payload.kind === "read" ? delivery.createdAt : null),
               },
             ],
-          });
-        }
+          };
+        });
       }
       return;
     }
@@ -549,20 +664,25 @@ export class Messenger {
     by: number,
     event: Extract<Event, { t: "reaction" | "pin" | "delete" }>,
   ) {
-    const message = await this.find(chatId, event.id);
-    if (!message || message.deleted) return;
     if (event.t === "reaction") {
-      const reactions = message.reactions.filter(
-        (r) => !(r.userId === by && r.emoji === event.emoji),
-      );
-      if (event.add && event.emoji.length <= 16) {
-        reactions.push({ userId: by, emoji: event.emoji });
-      }
-      return this.put({ ...message, reactions });
+      return void (await this.edit(chatId, event.id, (message) => {
+        if (message.deleted) return undefined;
+        const reactions = message.reactions.filter(
+          (r) => !(r.userId === by && r.emoji === event.emoji),
+        );
+        if (event.add && event.emoji.length <= 16) {
+          reactions.push({ userId: by, emoji: event.emoji });
+        }
+        return { ...message, reactions };
+      }));
     }
     if (event.t === "pin") {
-      return this.put({ ...message, pinned: event.pinned });
+      return void (await this.edit(chatId, event.id, (message) =>
+        message.deleted ? undefined : { ...message, pinned: event.pinned },
+      ));
     }
+    const message = await this.find(chatId, event.id);
+    if (!message || message.deleted) return;
     if (by !== message.senderId) {
       const info = await this.api.chat(chatId);
       if (!info.moderators.includes(by)) return;
@@ -571,19 +691,20 @@ export class Messenger {
   }
 
   private async erase(message: Message) {
-    await this.put({
-      ...message,
+    await this.edit(message.chatId, message.id, (now) => ({
+      ...now,
       deleted: true,
       content: {},
       replyTo: null,
       reactions: [],
       pinned: false,
       starred: false,
-    });
+    }));
     for (const other of await this.messages(message.chatId)) {
-      if (other.replyTo?.id === message.id) {
-        await this.put({ ...other, replyTo: { ...other.replyTo, content: {} } });
-      }
+      if (other.replyTo?.id !== message.id) continue;
+      await this.edit(message.chatId, other.id, (now) =>
+        now.replyTo ? { ...now, replyTo: { ...now.replyTo, content: {} } } : undefined,
+      );
     }
   }
 
@@ -635,9 +756,10 @@ export class Messenger {
    * needed. People are added only if this device already agrees they belong, or
    * the user is adding them now (`invite`), so the server cannot add anyone.
    */
-  private async ensure(info: ChatInfo, invite: number[] = []) {
+  private async ensure(info: ChatInfo, invite: number[] = [], drained = false) {
+    this.checked.delete(info.id);
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      await this.drain();
+      if (attempt || !drained) await this.drain();
       const status = await this.api.state(info.id);
       const group = await this.group(info.id);
       if (!status.exists) {
@@ -651,6 +773,7 @@ export class Messenger {
         throw new WaitingError();
       }
       if (!(await this.update(info, status, group, invite))) {
+        this.checked.set(info.id, { info, at: this.now() });
         return (await this.group(info.id))!;
       }
     }
@@ -809,7 +932,7 @@ export class Messenger {
       await this.drain();
       const status = await this.api.state(chatId);
       if (status.exists && status.joined) {
-        await this.ensure(await this.api.chat(chatId));
+        await this.ensure(await this.api.chat(chatId), [], true);
       }
     });
     this.emit(chatId);
@@ -923,17 +1046,29 @@ export class Messenger {
     chatId: number,
     event: Event,
     options: { notify?: boolean; mediaIds?: string[]; mediaSeconds?: number } = {},
+    hooks: {
+      /** asked once it is our turn: another tab may have got there first */
+      unless?: () => Promise<boolean>;
+      /** runs before anything else can touch the group */
+      then?: (sent: { id: number }) => Promise<unknown>;
+    } = {},
   ) {
-    const info = await this.api.chat(chatId);
     return this.lock(async () => {
+      if (await hooks.unless?.()) return;
       for (let attempt = 0; ; attempt++) {
-        const group = await this.ensure(info);
+        // a group checked a moment ago needs one request, not half a dozen
+        const quick = attempt ? undefined : await this.ready(chatId);
+        let info = quick ? this.recent(chatId) : undefined;
+        info ??= await this.api.chat(chatId);
+        const group = quick ?? (await this.ensure(info));
         const state = deserialize(group.state);
         const peer = info.participants.find((id) => id !== this.me);
         if (
           info.type === "DIRECT" &&
           !members(state).some((m) => m.userId === peer)
         ) {
+          this.checked.delete(chatId);
+          if (quick) continue;
           throw new Error(
             "Your contact has no device that can receive messages yet",
           );
@@ -949,47 +1084,68 @@ export class Messenger {
             ...options,
           });
           await this.saveGroup({ ...group, seqOut: seq });
+          await hooks.then?.(sent);
           return sent;
         } catch (err) {
-          if (httpStatus(err) !== 409 || attempt >= ATTEMPTS) throw err;
+          const status = httpStatus(err);
+          if (status) this.checked.delete(chatId);
+          // what a recent check let through is worth one careful attempt
+          const refused = status === 409 || (!!quick && !!status && status < 500);
+          if (!refused || attempt >= ATTEMPTS) throw err;
         }
       }
     });
   }
 
+  /**
+   * Stores the message at once and sends it after those written before it.
+   * Resolves when the server has it.
+   */
   async send(chatId: number, draft: Draft) {
-    const original = draft.replyTo
-      ? await this.find(chatId, draft.replyTo)
-      : undefined;
+    const id = base64(random(12)).replace(/[+/]/g, "_");
     const created = new Date(this.now()).toISOString();
-    const message: Message = {
-      ...blank(chatId, base64(random(12)).replace(/[+/]/g, "_"), this.me, created),
-      type: draft.type,
-      content: draft.content,
-      replyTo: original ? quote(original) : null,
-      forwarded: !!draft.forwarded,
-      scheduledFor: draft.scheduledFor ?? null,
-      status: draft.scheduledFor ? "scheduled" : "pending",
-      seen: true,
-      order: UNSENT,
-    };
-    await this.put(message);
-    this.emit(chatId);
-    if (!draft.scheduledFor) await this.deliver(message);
-    return message.id;
+    this.sending.add(id);
+    // takes its place in line now: reading what it quotes must not let a later
+    // message overtake it
+    const stored = (async () => {
+      const original = draft.replyTo
+        ? await this.find(chatId, draft.replyTo)
+        : undefined;
+      const message: Message = {
+        ...blank(chatId, id, this.me, created),
+        type: draft.type,
+        content: draft.content,
+        replyTo: original ? quote(original) : (draft.quoted ?? null),
+        forwarded: !!draft.forwarded,
+        scheduledFor: draft.scheduledFor ?? null,
+        status: draft.scheduledFor ? "scheduled" : "pending",
+        seen: true,
+        order: UNSENT,
+      };
+      await this.put(message);
+      this.emit(chatId);
+      return message;
+    })();
+    try {
+      if (draft.scheduledFor) await stored;
+      else await this.inOrder(chatId, async () => this.deliver(await stored));
+    } finally {
+      this.sending.delete(id);
+    }
+    return id;
   }
 
   private async deliver(message: Message) {
-    const { chatId } = message;
+    const { chatId, id } = message;
     try {
-      const info = await this.api.chat(chatId);
+      const info = await this.info(chatId);
       const ttl = info.disappearingSeconds ?? undefined;
       const sentAt = this.now();
-      const sent = await this.transmit(
+      await this.transmit(
         chatId,
         {
           t: "message",
-          id: message.id,
+          id,
           sentAt,
           // lets recipients check they see the same key log as we do
           head: await this.keyLog.head(),
@@ -1004,57 +1160,127 @@ export class Messenger {
           mediaIds: message.content.files?.map((f) => f.mediaId),
           mediaSeconds: ttl,
         },
+        {
+          // sent meanwhile, or deleted before its turn came
+          unless: async () => {
+            const now = await this.find(chatId, id);
+            return !now || now.status === "sent";
+          },
+          then: (sent) =>
+            this.edit(chatId, id, (now) => ({
+              ...now,
+              status: "sent",
+              unsent: undefined,
+              scheduledFor: null,
+              sentAt: new Date(sentAt).toISOString(),
+              expiresAt: ttl ? new Date(sentAt + ttl * 1000).toISOString() : null,
+              order: sent.id,
+            })),
+        },
       );
-      await this.put({
-        ...message,
-        status: "sent",
-        scheduledFor: null,
-        sentAt: new Date(sentAt).toISOString(),
-        expiresAt: ttl ? new Date(sentAt + ttl * 1000).toISOString() : null,
-        order: sent.id,
-      });
     } catch (err) {
-      await this.put({ ...message, status: "failed" });
+      // without an answer from the server it is worth trying again by itself
+      await this.edit(chatId, id, (now) =>
+        now.status === "sent"
+          ? undefined
+          : { ...now, status: "failed", unsent: httpStatus(err) ? undefined : true },
+      );
       throw err;
     } finally {
       this.emit(chatId);
     }
   }
 
+  /**
+   * Sends what never got through: messages cut off by the page closing, and
+   * those that failed for want of a connection in the last day.
+   */
+  async resume() {
+    const since = this.now() - 24 * 60 * 60 * 1000;
+    const waiting = (await this.all()).filter(
+      (m) =>
+        m.senderId === this.me &&
+        !this.sending.has(m.id) &&
+        (m.status === "pending" || (m.status === "failed" && m.unsent)) &&
+        Date.parse(m.createdAt) > since,
+    );
+    waiting.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    await Promise.all(
+      waiting.map((m) =>
+        this.again(m.chatId, m.id).catch((err) => this.report(err)),
+      ),
+    );
+  }
+
+  /** Puts a stored message back in line, unless it is there already. */
+  private async again(chatId: number, id: string) {
+    if (this.sending.has(id)) return;
+    this.sending.add(id);
+    try {
+      await this.inOrder(chatId, async () => {
+        const message = await this.edit(chatId, id, (m) =>
+          m.status === "sent" ? undefined : { ...m, status: "pending" },
+        );
+        if (!message) return;
+        this.emit(chatId);
+        await this.deliver(message);
+      });
+    } finally {
+      this.sending.delete(id);
+    }
+  }
+
   async retry(chatId: number, id: string) {
     const message = await this.find(chatId, id);
     if (message?.status !== "failed") return;
-    await this.deliver({ ...message, status: "pending" });
+    await this.again(chatId, id);
   }
 
   /** Sends scheduled messages that are due. They wait while the app is shut. */
   async sendDue() {
     for (const message of await this.vault.list<Message>("msg")) {
       if (
-        message.status === "scheduled" &&
-        Date.parse(message.scheduledFor!) <= this.now()
+        message.status !== "scheduled" ||
+        Date.parse(message.scheduledFor!) > this.now()
       ) {
-        await this.deliver({
-          ...message,
-          status: "pending",
-          createdAt: new Date(this.now()).toISOString(),
-        }).catch((err) => this.report(err));
+        continue;
       }
+      await this.edit(message.chatId, message.id, (m) => ({
+        ...m,
+        status: "pending",
+        createdAt: new Date(this.now()).toISOString(),
+      }));
+      await this.again(message.chatId, message.id).catch((err) =>
+        this.report(err),
+      );
+    }
+  }
+
+  /** Shown here at once, and taken back if it cannot be sent. */
+  private async announce(
+    chatId: number,
+    event: Extract<Event, { t: "reaction" | "pin" }>,
+    undo: Extract<Event, { t: "reaction" | "pin" }>,
+  ) {
+    await this.alter(chatId, this.me, event);
+    this.emit(chatId);
+    try {
+      await this.inOrder(chatId, () => this.transmit(chatId, event));
+    } catch (err) {
+      await this.alter(chatId, this.me, undo);
+      this.emit(chatId);
+      throw err;
     }
   }
 
   async react(chatId: number, id: string, emoji: string, add: boolean) {
     const event = { t: "reaction", id, emoji, add } as const;
-    await this.transmit(chatId, event);
-    await this.alter(chatId, this.me, event);
-    this.emit(chatId);
+    await this.announce(chatId, event, { ...event, add: !add });
   }
 
   async pin(chatId: number, id: string, pinned: boolean) {
     const event = { t: "pin", id, pinned } as const;
-    await this.transmit(chatId, event);
-    await this.alter(chatId, this.me, event);
-    this.emit(chatId);
+    await this.announce(chatId, event, { ...event, pinned: !pinned });
   }
 
   async deleteForEveryone(chatId: number, id: string) {
@@ -1080,8 +1306,7 @@ export class Messenger {
   }
 
   async star(chatId: number, id: string, starred: boolean) {
-    const message = await this.find(chatId, id);
-    if (message) await this.put({ ...message, starred });
+    await this.edit(chatId, id, (message) => ({ ...message, starred }));
     this.emit(chatId);
   }
 
@@ -1089,7 +1314,9 @@ export class Messenger {
   async markRead(chatId: number, announce: boolean) {
     const unread = (await this.messages(chatId)).filter((m) => !m.seen);
     if (!unread.length) return;
-    for (const message of unread) await this.put({ ...message, seen: true });
+    for (const message of unread) {
+      await this.edit(chatId, message.id, (m) => ({ ...m, seen: true }));
+    }
     this.emit(chatId);
     if (announce) {
       await this.transmit(chatId, {
@@ -1101,6 +1328,15 @@ export class Messenger {
   }
 
   // ---------------------------------------------------------------- reading
+
+  /** The server's list of chats as last seen, to show before it answers. */
+  savedChats<T>() {
+    return this.vault.get<T>("cache", "chats");
+  }
+
+  saveChats(chats: unknown) {
+    return this.vault.put("cache", "chats", chats);
+  }
 
   private live(message: Message) {
     return !message.expiresAt || Date.parse(message.expiresAt) > this.now();
@@ -1157,6 +1393,7 @@ export class Messenger {
   }
 
   async forget(chatId: number) {
+    this.checked.delete(chatId);
     for (const message of await this.vault.list<Message>("msg", `${chatId}:`)) {
       await this.vault.delete("msg", `${chatId}:${message.id}`);
     }

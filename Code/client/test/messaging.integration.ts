@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import type { DeliveryApi } from "../src/lib/messaging/api.ts";
-import { Messenger, WaitingError } from "../src/lib/messaging/engine.ts";
+import { Messenger, type Options, WaitingError } from "../src/lib/messaging/engine.ts";
 import { writeHistory } from "../src/lib/messaging/history.ts";
 import { cleanDetails, supersedes } from "../src/lib/messaging/details.ts";
 import { KeyLog } from "../src/lib/messaging/keylog.ts";
@@ -73,6 +73,7 @@ async function client(
   make: (api: ServerApi) => Promise<Device>,
   wrap: (api: DeliveryApi) => DeliveryApi = (api) => api,
   request = person.request,
+  options: Options = {},
 ) {
   const api = serverApi(request);
   const device = await make(api);
@@ -80,6 +81,7 @@ async function client(
   const errors: unknown[] = [];
   const messenger = new Messenger(wrap(api.delivery), vault, device, {
     onError: (e) => errors.push(e),
+    ...options,
   });
   await messenger.start("test device");
   return { person, api, vault, messenger, errors };
@@ -605,3 +607,124 @@ test("a quiet group still gets fresh keys now and then", async () => {
   assert.deepEqual(n.errors, []);
 });
 
+/** A client that, like the app, trusts a recent check, and counts its calls. */
+async function quick(person: Person) {
+  const calls: string[] = [];
+  const line = { down: false };
+  const wrap = (api: DeliveryApi) =>
+    Object.fromEntries(
+      Object.entries(api).map(([name, call]) => [
+        name,
+        async (...args: unknown[]) => {
+          calls.push(name);
+          if (line.down && name === "send") throw new Error("Network Error");
+          return (call as (...a: unknown[]) => unknown)(...args);
+        },
+      ]),
+    ) as unknown as DeliveryApi;
+  const made = await client(
+    person,
+    (api) => createIdentity(api, person.id, PASSPHRASE, CHEAP),
+    wrap,
+    person.request,
+    { freshFor: 60_000, receiptDelay: 10 },
+  );
+  return { ...made, calls, line };
+}
+
+async function pair(name: string) {
+  const [one, two] = await Promise.all([account(`${name}1`), account(`${name}2`)]);
+  await befriend(one, two);
+  const [x, y] = [await quick(one), await quick(two)];
+  const chat = (await one.request<{ id: number }>("post", "/chats", { userId: two.id })).id;
+  await say(x, chat, "first");
+  await y.messenger.sync();
+  return { x, y, chat, one, two };
+}
+
+test("messages written in a burst show at once and arrive in order", async () => {
+  const { x, y, chat } = await pair("burst");
+  x.calls.length = 0;
+  const words = ["one", "two", "three", "four", "five"];
+  const sending = words.map((word) => say(x, chat, word));
+  // all of them are on screen before the first has been confirmed
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await x.messenger.messages(chat)).filter((m) => !m.notice).length, 6);
+  await Promise.all(sending);
+  // one request each: the group is not checked over again for every message
+  assert.deepEqual(x.calls.filter((c) => c !== "sync" && c !== "ack"), words.map(() => "send"));
+  await y.messenger.sync();
+  assert.deepEqual(await texts(y, chat), ["first", ...words]);
+  assert.deepEqual(await texts(x, chat), ["first", ...words]);
+  assert.deepEqual(y.errors, []);
+});
+
+test("a send over a group that has moved on recovers by itself", async () => {
+  const { x, y, chat, two } = await pair("moved");
+  await say(x, chat, "settled");
+  await y.messenger.sync();
+  // a second device joins; the sender is not told
+  const other = await secondDevice(two);
+  await y.messenger.reconcile(chat);
+  await say(x, chat, "after the change");
+  await other.messenger.sync();
+  await y.messenger.sync();
+  assert.deepEqual((await texts(y, chat)).at(-1), "after the change");
+  assert.deepEqual((await texts(other, chat)).at(-1), "after the change");
+});
+
+test("what fails for want of a connection is sent when it returns", async () => {
+  const { x, y, chat } = await pair("offline");
+  x.line.down = true;
+  await assert.rejects(say(x, chat, "in a tunnel"));
+  const [held] = (await x.messenger.messages(chat)).filter((m) => m.status === "failed");
+  assert.equal(held.unsent, true);
+  const [mine] = (await x.messenger.messages(chat)).filter((m) => m.content.text === "first");
+  // a reaction that cannot be sent does not stay on screen
+  await assert.rejects(x.messenger.react(chat, mine.id, "👍", true));
+  assert.deepEqual((await x.messenger.messages(chat)).find((m) => m.id === mine.id)!.reactions, []);
+  x.line.down = false;
+  await Promise.all([x.messenger.resume(), x.messenger.resume()]);
+  await y.messenger.receive();
+  assert.deepEqual(await texts(y, chat), ["first", "in a tunnel"]);
+  assert.equal((await x.messenger.messages(chat)).filter((m) => m.status !== "sent").length, 0);
+});
+
+test("receiving does not wait on receipts, which follow together", async () => {
+  const { x, y, chat } = await pair("receipts");
+  await Promise.all([say(x, chat, "a"), say(x, chat, "b")]);
+  y.calls.length = 0;
+  await Promise.all([y.messenger.receive(), y.messenger.receive()]);
+  assert.deepEqual(await texts(y, chat), ["first", "a", "b"]);
+  assert.ok(!y.calls.includes("send"));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(y.calls.filter((c) => c === "send").length, 1);
+  await x.messenger.sync();
+  const mine = (await x.messenger.messages(chat)).filter((m) => !m.notice);
+  assert.ok(mine.every((m) => m.receipts[0]?.deliveredAt));
+});
+
+test("a reply can quote a status", async () => {
+  const { x, y, chat, two } = await pair("quote");
+  await x.messenger.send(chat, {
+    type: "TEXT",
+    content: { text: "lovely" },
+    quoted: { id: "status:7", senderId: two.id, type: "TEXT", content: { text: "sunset" } },
+  });
+  await y.messenger.sync();
+  const last = (await y.messenger.messages(chat)).at(-1)!;
+  assert.equal(last.replyTo?.id, "status:7");
+  assert.equal(last.replyTo?.content.text, "sunset");
+});
+
+test("a message deleted before its turn is never sent", async () => {
+  const { x, y, chat } = await pair("deleted");
+  const first = say(x, chat, "kept");
+  const second = say(x, chat, "regretted");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const held = (await x.messenger.messages(chat)).find((m) => m.content.text === "regretted")!;
+  await x.messenger.deleteForMe(chat, held.id);
+  await Promise.all([first, second]);
+  await y.messenger.sync();
+  assert.deepEqual(await texts(y, chat), ["first", "kept"]);
+});

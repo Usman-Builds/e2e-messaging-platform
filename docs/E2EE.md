@@ -71,7 +71,7 @@ A key must be in the transparency log to be accepted at first contact. Comparing
 - The server cannot add anyone. A device admits a person only if it already agrees they belong or the user adds them; anyone else listed in a chat is shown as unable to read it.
 - Scheduled messages are sent by the sender's device, so only while the app is open.
 - Logging out discards the local storage key. The passphrase restores it, with the history.
-- Stories use a one-off key sealed to each contact's post-quantum story key, and are signed by the author's account key.
+- Stories use a one-off key sealed to each contact's post-quantum story key, and are signed by the author's account key. Replies to them are encrypted messages; who viewed and liked them is known to the server.
 - A group's name, description and picture are encrypted messages. Whoever adds a device passes them on. Groups made before this change lose their old name until an admin sets one.
 - A changed account key raises a warning in the chat. For a verified contact nothing is shared with the new key until approved.
 - Key transparency: the server appends every account key to a log hashed as in RFC 6962. Each device downloads the whole log, checks that it only grows and matches the server's root, refuses keys that are not in it, and warns if a key it does not know appears under its own account. Senders include their tree head inside encrypted messages, so a server showing two people different logs is caught when they talk. Limits: downloading the whole log suits a modest user base, a split view is only noticed between people who exchange messages, and nobody outside audits the log yet. The log keeps a user number and public key after an account is deleted.

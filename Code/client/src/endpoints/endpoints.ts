@@ -61,6 +61,7 @@ export const ENDPOINTS = {
     ROOT: "/status",
     ONE: (id: Id) => `/status/${id}`,
     VIEW: (id: Id) => `/status/${id}/view`,
+    LIKE: (id: Id) => `/status/${id}/like`,
   },
   CALLS: {
     ROOT: "/calls",

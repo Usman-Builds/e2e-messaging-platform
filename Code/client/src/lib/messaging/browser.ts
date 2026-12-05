@@ -22,20 +22,45 @@ const ERASE = "privy-erase";
 const erasures = new Map<number, number>();
 const WRAP_CONTEXT = new TextEncoder().encode("privy:vault-key:v1");
 
+/** Opening a database for every read and write made each of them slow. */
+const connections = new Map<number, Promise<IDBDatabase>>();
+
 function open(userId: number) {
-  return new Promise<IDBDatabase>((resolve, reject) => {
+  const cached = connections.get(userId);
+  if (cached) return cached;
+  const forget = () => {
+    if (connections.get(userId) === opened) connections.delete(userId);
+  };
+  const opened: Promise<IDBDatabase> = new Promise((resolve, reject) => {
     const request = indexedDB.open(database(userId), 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore("records");
       request.result.createObjectStore("meta");
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => {
+      forget();
+      reject(request.error);
+    };
     request.onsuccess = () => {
+      const db = request.result;
       // lets another tab delete the database
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
+      db.onversionchange = () => {
+        forget();
+        db.close();
+      };
+      db.onclose = forget;
+      resolve(db);
     };
   });
+  connections.set(userId, opened);
+  return opened;
+}
+
+/** Closes the connection, so that the database can be deleted. */
+async function shut(userId: number) {
+  const opened = connections.get(userId);
+  connections.delete(userId);
+  await opened?.then((db) => db.close()).catch(() => undefined);
 }
 
 async function run<T>(
@@ -48,11 +73,8 @@ async function run<T>(
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(store, mode);
     const request = work(tx.objectStore(store));
-    tx.oncomplete = () => {
-      db.close();
-      resolve(request.result);
-    };
-    tx.onerror = () => reject(tx.error);
+    tx.oncomplete = () => resolve(request.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -165,6 +187,7 @@ export async function wipeLocal(userId: number) {
   if (localStorage.getItem(CURRENT) === String(userId)) {
     localStorage.removeItem(CURRENT);
   }
+  void shut(userId);
   // requested at once: a deletion already asked for outlives the page
   const deleted = new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(database(userId));

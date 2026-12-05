@@ -4,6 +4,7 @@ import { useRef } from "react";
 import {
   FaBan,
   FaChevronDown,
+  FaReply,
   FaShare,
   FaStar,
   FaThumbtack,
@@ -11,10 +12,12 @@ import {
 import { MdTimer } from "react-icons/md";
 import { clock, memberName, preview, senderColor } from "@/src/lib/format";
 import type { Chat, Message } from "@/src/types/api";
+import { useSwipeReply } from "@/src/hooks/useSwipeReply";
 import { useSession } from "../../providers/E2EProvider";
 import Menu, { MenuItem } from "../../ui/Menu";
 import Ticks from "../../ui/Ticks";
 import Attachment from "./Attachment";
+import { STATUS_QUOTE } from "@/src/lib/format";
 
 const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -40,6 +43,7 @@ function Quote({ chat, message }: { chat: Chat; message: Message }) {
     >
       <p className="font-medium" style={{ color }}>
         {memberName(chat, quoted.senderId, me.id)}
+        {quoted.id.startsWith(STATUS_QUOTE) && " · Status"}
       </p>
       <p className="line-clamp-2 text-muted">
         {gone ? "Message deleted" : preview(quoted.type, quoted.content)}
@@ -62,11 +66,17 @@ export default function MessageBubble({
 }) {
   const { me } = useSession();
   const body = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const own = message.senderId === me.id;
   const sender = chat.participants.find((p) => p.user.id === message.senderId);
   const canModerate = chat.type === "GROUP" && chat.me.role !== "MEMBER";
   const text = message.content.text;
   const sent = message.status === "sent";
+  useSwipeReply(
+    row,
+    body,
+    sent && !message.deleted ? () => actions.reply(message) : undefined,
+  );
 
   const reactions = new Map<string, number[]>();
   for (const r of message.reactions) {
@@ -92,7 +102,17 @@ export default function MessageBubble({
   );
 
   return (
-    <div className={`flex ${own ? "justify-end" : "justify-start"}`}>
+    <div
+      ref={row}
+      className={`relative flex touch-pan-y ${own ? "justify-end" : "justify-start"}`}
+    >
+      {/* uncovered as the message is dragged aside */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute left-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-bubble-in text-muted shadow-sm [opacity:var(--swipe,0)] [scale:var(--swipe,0)]"
+      >
+        <FaReply size={13} />
+      </span>
       <div
         ref={body}
         className={`group relative max-w-[85%] break-words touch:select-none touch:[-webkit-touch-callout:none] rounded-lg px-2 pb-2 pt-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] lg:max-w-[65%] ${own ? "bg-bubble-out" : "bg-bubble-in"} ${first ? (own ? "tail-out" : "tail-in") : ""} ${reactions.size ? "mb-4" : ""}`}
@@ -136,7 +156,7 @@ export default function MessageBubble({
             className="mt-1 text-xs text-red-500 underline touch:py-2"
             onClick={() => actions.retry(message)}
           >
-            Not sent. Try again
+            {message.unsent ? "Not sent yet. Retry now" : "Not sent. Try again"}
           </button>
         )}
 
@@ -149,7 +169,7 @@ export default function MessageBubble({
               return (
                 <button
                   key={emoji}
-                  className={`whitespace-nowrap rounded-full border bg-bubble-in px-1.5 text-xs leading-5 shadow-sm touch:px-2.5 touch:leading-6 ${mine ? "border-accent" : "border-line"}`}
+                  className={`reaction whitespace-nowrap rounded-full border bg-bubble-in px-1.5 text-xs leading-5 shadow-sm touch:px-2.5 touch:leading-6 ${mine ? "border-accent" : "border-line"}`}
                   title={names(users)}
                   onClick={() => actions.react(message, emoji, !mine)}
                 >

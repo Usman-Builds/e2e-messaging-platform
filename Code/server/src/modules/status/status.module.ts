@@ -11,6 +11,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -19,6 +20,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBase64,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -54,6 +56,10 @@ class CreateStatusDto {
   @ValidateNested({ each: true })
   @Type(() => StatusKeyDto)
   keys: StatusKeyDto[];
+}
+
+class LikeDto {
+  @IsBoolean() liked: boolean;
 }
 
 /** 24-hour stories, each encrypted with its own key wrapped per viewer. */
@@ -126,20 +132,30 @@ class StatusService {
       orderBy: { createdAt: 'asc' },
       include: { keys: { where: { userId } }, views: true },
     });
-    const views = await this.access.userViews(
-      userId,
-      rows.map((r) => r.userId),
-    );
-    return rows.map(({ keys, views: seen, ...status }) => ({
-      ...status,
-      user: views.get(status.userId),
-      key: keys[0],
-      viewed: seen.some((v) => v.userId === userId),
-      views: status.userId === userId ? seen : [],
-    }));
+    const own = rows.filter((r) => r.userId === userId);
+    const people = await this.access.userViews(userId, [
+      ...rows.map((r) => r.userId),
+      ...own.flatMap((r) => r.views.map((v) => v.userId)),
+    ]);
+    return rows.map(({ keys, views: seen, ...status }) => {
+      const mine = seen.find((v) => v.userId === userId);
+      return {
+        ...status,
+        user: people.get(status.userId),
+        key: keys[0],
+        viewed: !!mine,
+        liked: !!mine?.likedAt,
+        // only the author learns who has seen and liked it
+        views:
+          status.userId === userId
+            ? seen.map((v) => ({ ...v, user: people.get(v.userId) }))
+            : [],
+      };
+    });
   }
 
-  async view(userId: number, statusId: number) {
+  /** A status this user was given the key to, and has not expired. */
+  private async require(userId: number, statusId: number) {
     const status = await this.prisma.status.findFirst({
       where: {
         id: statusId,
@@ -148,18 +164,63 @@ class StatusService {
       },
     });
     if (!status) throw new NotFoundException('Status not found');
+    return status;
+  }
+
+  private async readReceipts(userId: number) {
     const me = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { readReciepts: true },
     });
-    if (status.userId !== userId && me.readReciepts) {
-      await this.prisma.statusView.upsert({
-        where: { statusId_userId: { statusId, userId } },
-        create: { statusId, userId },
-        update: {},
+    return me.readReciepts;
+  }
+
+  async view(userId: number, statusId: number) {
+    const status = await this.require(userId, statusId);
+    if (status.userId !== userId && (await this.readReceipts(userId))) {
+      const { count } = await this.prisma.statusView.createMany({
+        data: { statusId, userId },
+        skipDuplicates: true,
       });
+      if (count) this.activity(status);
     }
     return { viewed: true };
+  }
+
+  /**
+   * Liking is something done on purpose, so the author hears of it even from
+   * someone who does not report what they have seen.
+   */
+  async like(userId: number, statusId: number, liked: boolean) {
+    const status = await this.require(userId, statusId);
+    if (status.userId === userId) {
+      throw new BadRequestException('You cannot like your own status');
+    }
+    const where = { statusId, userId };
+    if (liked) {
+      const now = new Date();
+      await this.prisma.statusView.upsert({
+        where: { statusId_userId: where },
+        create: { ...where, likedAt: now },
+        update: { likedAt: now },
+      });
+    } else if (await this.readReceipts(userId)) {
+      await this.prisma.statusView.updateMany({
+        where,
+        data: { likedAt: null },
+      });
+    } else {
+      // the like was the only reason to record anything
+      await this.prisma.statusView.deleteMany({ where });
+    }
+    this.activity(status);
+    return { liked };
+  }
+
+  private activity(status: { id: number; userId: number }) {
+    this.realtime.emitToUser(status.userId, 'status:activity', {
+      statusId: status.id,
+    });
   }
 
   async remove(userId: number, statusId: number) {
@@ -190,6 +251,15 @@ class StatusController {
   @HttpCode(200)
   view(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.status.view(user.id, id);
+  }
+
+  @Put(':id/like')
+  like(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: LikeDto,
+  ) {
+    return this.status.like(user.id, id, dto.liked);
   }
 
   @Delete(':id')

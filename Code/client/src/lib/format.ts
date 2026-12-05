@@ -50,6 +50,9 @@ export function chatAvatar(chat: ServerChat, meId: number) {
   );
 }
 
+/** how the id of a quoted status begins; messages have no colon in theirs */
+export const STATUS_QUOTE = "status:";
+
 const labels: Record<MessageType, string> = {
   TEXT: "",
   IMAGE: "📷 Photo",

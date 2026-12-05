@@ -54,6 +54,7 @@ The server never holds a plaintext message, file or private key, and keeps no me
 - A new device is linked by a code a trusted device approves (`messaging/link.ts`), which carries the account key and history; the passphrase is the fallback.
 - Messages live only in the device's encrypted IndexedDB store (`messaging/vault.ts`, `browser.ts`). MLS keys are used once, so ciphertext cannot be re-read later; history reaches a new device only through linking.
 - MLS state must be saved before its output leaves the device, and everything touching a group runs under the engine's lock.
+- Sending is queued per chat and, in the app, reuses a recently checked group (`freshFor`): whatever changes a group or chat must reach the client as `chat:update` or an `mls:update` without `kind: 'message'`, so that it calls `messenger.stale`. Change stored messages through `edit`, which serialises them.
 - Reactions, pins, deletions, receipts and group details (name, description, picture; the server stores none) are MLS application payloads. Stars, search and "delete for me" are local; scheduled messages are sent by the client.
 - Server side (`modules/mls`): devices, key packages, one commit per epoch, per-device queues deleted on acknowledgement. It must not be able to add anyone to a group.
 - AAD and exporter context strings bind ciphertext to its purpose. Changing one breaks existing data.

@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { Device, Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -27,6 +28,8 @@ const sameDevice = (a: { deviceId: string }) => (b: { deviceId: string }) =>
  */
 @Injectable()
 export class DeliveryService {
+  private readonly logger = new Logger(DeliveryService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly membership: MembershipService,
@@ -270,20 +273,26 @@ export class DeliveryService {
     const participants = await this.prisma.participant.findMany({
       where: { conversationId: chatId },
     });
-    this.notify(
+    // only something to fetch: the group itself is as it was
+    this.realtime.emitToUsers(
       participants.map((p) => p.userId),
-      chatId,
+      'mls:update',
+      { chatId, kind: 'message' },
     );
     if (dto.notify) {
-      const group = mine.conversation.type === 'GROUP';
-      for (const p of participants) {
-        if (p.userId === user.id || p.muted) continue;
-        await this.notifications.notify(
-          p.userId,
-          group ? 'GROUP_MESSAGE' : 'MESSAGE',
-          { chatId, userId: user.id },
-        );
-      }
+      const type =
+        mine.conversation.type === 'GROUP' ? 'GROUP_MESSAGE' : 'MESSAGE';
+      // the sender is not kept waiting while others are told
+      void Promise.all(
+        participants
+          .filter((p) => p.userId !== user.id && !p.muted)
+          .map((p) =>
+            this.notifications.notify(p.userId, type, {
+              chatId,
+              userId: user.id,
+            }),
+          ),
+      ).catch((err) => this.logger.warn(`Notifying failed: ${String(err)}`));
     }
     return { id: delivery.id, sentAt: delivery.createdAt };
   }

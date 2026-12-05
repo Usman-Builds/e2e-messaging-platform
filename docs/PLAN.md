@@ -48,6 +48,8 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - Linking copies attachments' keys, not their files: files the server has expired cannot be opened on the new device.
 - A person with no registered device cannot be messaged until they set up encryption.
 - Scheduled messages send only while the sender's app is open.
+- Likes and views of stories are metadata the server holds.
+- New messages are not listed in the notification bell: unread chats are marked in the chat list. Push, email and SMS go out once per conversation until it is read.
 - A new member or device is added when someone who can add it is online.
 - Timestamps, membership, message sizes (within a bucket) and who talks to whom are visible to the server.
 - `ts-mls` has had no formal security audit.

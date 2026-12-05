@@ -93,6 +93,8 @@ Frames are authenticated as coming from someone in the group, not signed by a pa
 
 A random key encrypts the content (additional data `privy:status:v2|<author>`). It is sealed with HPKE to each contact's story key, an X-Wing pair derived from the account secret and signed by the account key. The author signs `privy:status:v2|author|iv|ciphertext|mediaId` with the account key.
 
+A reply to a story is an ordinary message in the chat with its author, whose quote has the id `status:<story id>`. Views and likes are not encrypted: the server records who saw or liked which story, and when, and tells only the author.
+
 ## Linking a device
 
 1. The new device generates a 128-bit secret, shown as a QR code or 26 characters, and an X-Wing key pair.
