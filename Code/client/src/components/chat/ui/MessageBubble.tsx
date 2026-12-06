@@ -1,6 +1,9 @@
 "use client";
 
 import { useRef } from "react";
+import toast from "react-hot-toast";
+import { errorMessage } from "@/src/endpoints/api";
+import { downloadDecrypted, saveBlob } from "@/src/lib/media";
 import {
   FaBan,
   FaChevronDown,
@@ -76,6 +79,16 @@ export default function MessageBubble({
   const canModerate = chat.type === "GROUP" && chat.me.role !== "MEMBER";
   const text = message.content.text;
   const sent = message.status === "sent";
+  const files = message.content.files;
+  const download = async () => {
+    try {
+      for (const file of files ?? []) {
+        saveBlob(await downloadDecrypted(me.id, file), file.name);
+      }
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not download"));
+    }
+  };
   useSwipeReply(
     row,
     body,
@@ -236,6 +249,9 @@ export default function MessageBubble({
                   label={message.starred ? "Unstar" : "Star"}
                   onClick={() => actions.star(message)}
                 />
+                {!!files?.length && (
+                  <MenuItem label="Download" onClick={download} />
+                )}
               </>
             )}
             <MenuItem
