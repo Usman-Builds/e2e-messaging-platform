@@ -31,7 +31,13 @@ export default function StoryMedia({ file }: { file: Attachment }) {
   if (blob.isError) {
     return <p className="m-auto text-muted">File unavailable</p>;
   }
-  if (!url) return <p className="m-auto text-muted">Decrypting...</p>;
+  if (!url) {
+    return (
+      <div role="status" aria-label="Loading" className="m-auto">
+        <span className="block h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+      </div>
+    );
+  }
   const fit = "absolute inset-0 h-full w-full object-contain";
   return typeFor(file.mime) === "VIDEO" ? (
     <video controls autoPlay playsInline src={url} className={fit} />

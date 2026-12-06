@@ -77,6 +77,9 @@ export default function E2EProvider({
     queryFn: server.identity,
     staleTime: Infinity,
     gcTime: 0,
+    // the answer is only needed to start, and is asked again until it comes
+    refetchInterval: (query) =>
+      query.state.errorUpdateCount > 0 && !query.state.data ? 4000 : false,
   });
 
   const start = useCallback(
@@ -120,7 +123,8 @@ export default function E2EProvider({
     [messenger, me],
   );
 
-  if (identity.isError || failed) {
+  // once running, a failed refresh of the keys must not take the app away
+  if (!session && ((identity.errorUpdateCount > 0 && !identity.data) || failed)) {
     return (
       <Loading failed={failed || "Could not reach the server. Reload to retry."} />
     );

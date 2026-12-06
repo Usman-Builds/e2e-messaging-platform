@@ -2,10 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { FaDownload, FaFile, FaPlay } from "react-icons/fa";
-import toast from "react-hot-toast";
-import { errorMessage } from "@/src/endpoints/api";
-import { downloadDecrypted, saveBlob } from "@/src/lib/media";
+import { FaFile, FaPlay } from "react-icons/fa";
+import { downloadDecrypted } from "@/src/lib/media";
 import type { Attachment as File, MessageType } from "@/src/types/api";
 import { useSession } from "../../providers/E2EProvider";
 import AudioPlayer from "./AudioPlayer";
@@ -39,7 +37,6 @@ export default function Attachment({
   file: File;
   type: MessageType;
 }) {
-  const { me } = useSession();
   const isImage = type === "IMAGE";
   const [play, setPlay] = useState(false);
   const playable = type === "VIDEO" || type === "AUDIO";
@@ -48,14 +45,6 @@ export default function Attachment({
     isImage && file.previewIv ? "preview" : "file",
     isImage || (playable && (play || type === "AUDIO")),
   );
-
-  const download = async () => {
-    try {
-      saveBlob(await downloadDecrypted(me.id, file), file.name);
-    } catch (err) {
-      toast.error(errorMessage(err, "Could not download"));
-    }
-  };
 
   if (failed) return <p className="text-sm text-muted">File unavailable</p>;
 
@@ -69,13 +58,13 @@ export default function Attachment({
           // eslint-disable-next-line @next/next/no-img-element -- local blob URL
           <img src={url} alt={file.name} className="max-h-72 max-w-full rounded-lg" />
         ) : (
-          <p className="text-sm text-muted">Decrypting image...</p>
+          <Placeholder className="h-48 w-60 max-w-full" label="Picture" />
         ))}
       {type === "AUDIO" &&
         (url ? (
           <AudioPlayer src={url} />
         ) : (
-          <p className="text-sm text-muted">Decrypting audio...</p>
+          <Placeholder className="h-10 w-56 max-w-full" label="Audio" />
         ))}
       {type === "VIDEO" &&
         (url ? (
@@ -89,7 +78,10 @@ export default function Attachment({
         ) : (
           <button className="btn-ghost" onClick={() => setPlay(true)}>
             {play ? (
-              "Decrypting..."
+              <span className="flex items-center justify-center gap-2" role="status">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                <span className="sr-only">Loading video</span>
+              </span>
             ) : (
               <span className="flex items-center justify-center gap-2">
                 <FaPlay size={11} aria-hidden /> Play video
@@ -97,19 +89,28 @@ export default function Attachment({
             )}
           </button>
         ))}
-      {!voiceNote && (
-        <button
-          className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-[min(15rem,100%)] rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1 touch:py-2"}`}
-          onClick={download}
+      {!voiceNote && (type === "FILE" || type === "AUDIO") && (
+        <div
+          className={`flex items-center gap-2 text-left text-xs text-muted ${type === "FILE" ? "min-w-[min(15rem,100%)] rounded-md bg-black/5 px-3 py-3 dark:bg-black/20" : "px-1"}`}
         >
-          {type === "FILE" && <FaFile size={22} />}
+          {type === "FILE" && <FaFile size={22} aria-hidden />}
           <span className="max-w-48 flex-1 truncate">{file.name}</span>
           <span className="shrink-0">
             {Math.max(1, Math.round(file.size / 1024))} KB
           </span>
-          <FaDownload className="shrink-0" />
-        </button>
+        </div>
       )}
     </div>
+  );
+}
+
+/** What stands in for a picture or recording while it is being opened. */
+function Placeholder({ className, label }: { className: string; label: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={`${label} loading`}
+      className={`animate-pulse rounded-lg bg-black/10 dark:bg-white/10 ${className}`}
+    />
   );
 }
