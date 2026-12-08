@@ -20,7 +20,6 @@ import Menu, { MenuItem } from "../../ui/Menu";
 import Modal from "../../ui/Modal";
 import { useSession } from "../../providers/E2EProvider";
 import { useRealtime } from "../../providers/RealtimeProvider";
-import EmojiPicker from "./EmojiPicker";
 import MessagePreview from "./MessagePreview";
 
 function ReplyBar({
@@ -227,7 +226,6 @@ export default function ChatInput({
           </>
         ) : (
           <>
-            <EmojiPicker onPick={(emoji) => setText((t) => t + emoji)} />
             <Menu up alignLeft label="Attach" icon={<FaPlus size={20} />}>
               <MenuItem
                 icon={<FaImages className="text-[#007bfc]" />}

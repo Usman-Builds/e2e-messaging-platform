@@ -19,7 +19,8 @@ import {
 import { chatName } from "@/src/lib/format";
 import { playTone } from "@/src/lib/tones";
 import { ChatsService } from "@/src/services/chats.service";
-import { CallsService, GroupCallsService } from "@/src/services/misc.service";
+import { iceServers } from "@/src/lib/calls/ice";
+import { GroupCallsService } from "@/src/services/misc.service";
 import type { GroupCall, ServerChat } from "@/src/types/api";
 import CallScreen from "../call/CallScreen";
 import GroupCallScreen, { type Person } from "../call/GroupCallScreen";
@@ -191,7 +192,7 @@ export function useGroupCalls(otherCall: () => boolean) {
         // we must be in the chat's group to have any keys
         await messenger.establish(call.conversationId);
         const details = await describe(call.conversationId);
-        const { iceServers } = await CallsService.iceServers();
+        const servers = await iceServers();
         const video = call.type === "VIDEO";
         media = await capture(video);
         const created: GroupCallSession = new GroupCallSession({
@@ -225,7 +226,7 @@ export function useGroupCalls(otherCall: () => boolean) {
           local: media,
           snapshot: { connected: false, tiles: [] },
         });
-        await created.join(iceServers);
+        await created.join(servers.iceServers);
       } catch (err) {
         // if the session ended itself, it has already said why
         if (!next || session.current === next) {

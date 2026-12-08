@@ -67,7 +67,7 @@ interface Group {
   chatId: number;
   state: Bytes;
   /** a commit of ours that the server may or may not have accepted */
-  pending?: { state: Bytes; epoch: number };
+  pending?: { state: Bytes; epoch: number; order?: number };
   /** this device fell behind and has to be added again */
   lost?: boolean;
   /** when this device last gave the group fresh keys of its own */
@@ -399,8 +399,8 @@ export class Messenger {
     if (!isActive(result.state)) {
       return void (await this.vault.delete("group", chatId));
     }
-    group.state = serialize(result.state);
-    await this.saveGroup(group);
+    // noted before the state moves on, or closing here would lose the notice;
+    // being asked again writes the same one
     await this.noteChange(
       chatId,
       result.change.by.userId,
@@ -409,6 +409,8 @@ export class Messenger {
       delivery.id,
       delivery.createdAt,
     );
+    group.state = serialize(result.state);
+    await this.saveGroup(group);
   }
 
   private async welcome(delivery: Delivery, group?: Group) {
@@ -477,33 +479,40 @@ export class Messenger {
   }
 
   private async adopt(group: Group) {
+    const pending = group.pending!;
     const before = members(deserialize(group.state));
-    const state = deserialize(group.pending!.state);
-    group.state = group.pending!.state;
+    const state = deserialize(pending.state);
+    await this.remember(group.chatId, members(state), before);
+    // the first commit creates the group: there is nothing to announce
+    if (epoch(state) > 1) {
+      // where the notice goes is settled first, so that doing this again after
+      // being closed part way writes the same notice, not another
+      if (pending.order === undefined) {
+        const last = (await this.messages(group.chatId))
+          .filter((m) => m.order !== UNSENT)
+          .at(-1);
+        pending.order = (last?.order ?? 0) + 0.001;
+        await this.saveGroup(group);
+      }
+      await this.noteChange(
+        group.chatId,
+        this.me,
+        before,
+        members(state),
+        pending.order,
+        new Date(this.now()).toISOString(),
+      );
+    }
+    group.state = pending.state;
     delete group.pending;
     group.refreshed = this.now();
     await this.saveGroup(group);
-    await this.remember(group.chatId, members(state), before);
     const joined = members(state).some(
       (m) => !before.some((n) => n.deviceId === m.deviceId),
     );
     const details = await this.details(group.chatId);
     if (joined && details) {
       await this.vault.put("details", group.chatId, { ...details, share: true });
-    }
-    // the first commit creates the group: there is nothing to announce
-    if (epoch(state) > 1) {
-      const last = (await this.messages(group.chatId))
-        .filter((m) => m.order !== UNSENT)
-        .at(-1);
-      await this.noteChange(
-        group.chatId,
-        this.me,
-        before,
-        members(state),
-        (last?.order ?? 0) + 0.001,
-        new Date(this.now()).toISOString(),
-      );
     }
   }
 
