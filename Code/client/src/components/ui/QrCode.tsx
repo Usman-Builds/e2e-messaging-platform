@@ -1,6 +1,5 @@
 "use client";
 
-import { toDataURL } from "qrcode";
 import { useEffect, useState } from "react";
 
 /** Drawn on this device: the value is never sent anywhere. */
@@ -8,9 +7,10 @@ export default function QrCode({ value, label }: { value: string; label: string 
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     let current = true;
-    void toDataURL(value, { margin: 2, width: 240 }).then(
-      (next) => current && setUrl(next),
-    );
+    // fetched when a code is first shown, not with the app
+    void import("qrcode")
+      .then(({ toDataURL }) => toDataURL(value, { margin: 2, width: 240 }))
+      .then((next) => current && setUrl(next));
     return () => {
       current = false;
     };

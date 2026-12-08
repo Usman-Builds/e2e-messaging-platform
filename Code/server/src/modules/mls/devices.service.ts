@@ -123,11 +123,14 @@ export class DevicesService {
 
   /** The device behind this request. Revoked devices have none. */
   async require(user: AuthUser) {
-    const session = await this.prisma.session.findUnique({
-      where: { id: user.sid },
-      include: { device: true },
-    });
-    const device = session?.device;
+    const device =
+      user.device ??
+      (
+        await this.prisma.session.findUnique({
+          where: { id: user.sid },
+          include: { device: true },
+        })
+      )?.device;
     if (!device || device.revokedAt || device.userId !== user.id) {
       throw new ForbiddenException('Register this device first');
     }

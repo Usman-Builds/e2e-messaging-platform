@@ -65,6 +65,7 @@ export class DeliveryService {
         where: { conversationId: chatId },
         select: {
           userId: true,
+          muted: true,
           user: {
             select: {
               devices: { where: { revokedAt: null }, select: { id: true } },
@@ -88,6 +89,7 @@ export class DeliveryService {
       members.filter((m) => !m.resync).map((m) => m.deviceId),
     );
     return {
+      participants,
       members,
       stale: members
         .filter((m) => m.gone || m.resync)
@@ -228,51 +230,53 @@ export class DeliveryService {
     const device = await this.devices.require(user);
     const mine = await this.membership.require(user.id, chatId);
     await this.membership.assertCanPost(mine);
-    for (const id of dto.mediaIds ?? []) {
-      await this.media.requireAccess(user.id, id);
-    }
+    await Promise.all(
+      (dto.mediaIds ?? []).map((id) => this.media.requireAccess(user.id, id)),
+    );
     const lifetime = Math.min(
       RETENTION_MS,
       (dto.mediaSeconds ?? Infinity) * 1000,
     );
-    const delivery = await this.prisma.$transaction(async (tx) => {
-      // locks the chat, and refuses messages encrypted for an older epoch
-      const { count } = await tx.conversation.updateMany({
-        where: { id: chatId, mlsEpoch: dto.epoch },
-        data: { mlsEpoch: dto.epoch },
-      });
-      if (!count) throw new ConflictException('The group has moved on');
-      const roster = await this.roster(tx, chatId);
-      if (!roster.members.some((m) => m.deviceId === device.id && !m.resync)) {
-        throw new ForbiddenException('This device is not in the group');
-      }
-      // someone who left or a removed device may still hold this epoch's keys
-      if (roster.stale.some((s) => !roster.missing.some(sameDevice(s)))) {
-        throw new ConflictException('The group has to be updated first');
-      }
-      const expiresAt = new Date(Date.now() + lifetime);
-      for (const mediaId of dto.mediaIds ?? []) {
-        await tx.mediaGrant.upsert({
-          where: {
-            mediaId_conversationId: { mediaId, conversationId: chatId },
-          },
-          create: { mediaId, conversationId: chatId, expiresAt },
-          update: { expiresAt },
+    const { delivery, participants } = await this.prisma.$transaction(
+      async (tx) => {
+        // locks the chat, and refuses messages encrypted for an older epoch
+        const { count } = await tx.conversation.updateMany({
+          where: { id: chatId, mlsEpoch: dto.epoch },
+          data: { mlsEpoch: dto.epoch },
         });
-      }
-      return tx.delivery.create({
-        data: {
-          conversationId: chatId,
-          kind: 'MESSAGE',
-          epoch: dto.epoch,
-          data: dto.data,
-          senderDeviceId: device.id,
-        },
-      });
-    });
-    const participants = await this.prisma.participant.findMany({
-      where: { conversationId: chatId },
-    });
+        if (!count) throw new ConflictException('The group has moved on');
+        const roster = await this.roster(tx, chatId);
+        if (
+          !roster.members.some((m) => m.deviceId === device.id && !m.resync)
+        ) {
+          throw new ForbiddenException('This device is not in the group');
+        }
+        // someone who left or a removed device may still hold this epoch's keys
+        if (roster.stale.some((s) => !roster.missing.some(sameDevice(s)))) {
+          throw new ConflictException('The group has to be updated first');
+        }
+        const expiresAt = new Date(Date.now() + lifetime);
+        for (const mediaId of dto.mediaIds ?? []) {
+          await tx.mediaGrant.upsert({
+            where: {
+              mediaId_conversationId: { mediaId, conversationId: chatId },
+            },
+            create: { mediaId, conversationId: chatId, expiresAt },
+            update: { expiresAt },
+          });
+        }
+        const created = await tx.delivery.create({
+          data: {
+            conversationId: chatId,
+            kind: 'MESSAGE',
+            epoch: dto.epoch,
+            data: dto.data,
+            senderDeviceId: device.id,
+          },
+        });
+        return { delivery: created, participants: roster.participants };
+      },
+    );
     // only something to fetch: the group itself is as it was
     this.realtime.emitToUsers(
       participants.map((p) => p.userId),
@@ -329,10 +333,13 @@ export class DeliveryService {
   /** Everything waiting for this device, oldest first. */
   async sync(user: AuthUser) {
     const device = await this.devices.require(user);
-    await this.prisma.device.update({
-      where: { id: device.id },
-      data: { lastSeenAt: new Date() },
-    });
+    // "last active" is shown to the minute, so most syncs need not write it
+    if (Date.now() - device.lastSeenAt.getTime() > 60_000) {
+      await this.prisma.device.update({
+        where: { id: device.id },
+        data: { lastSeenAt: new Date() },
+      });
+    }
     const groups = await this.prisma.groupDevice.findMany({
       where: {
         deviceId: device.id,

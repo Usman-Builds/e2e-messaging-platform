@@ -40,7 +40,7 @@ export class SessionService {
     if (!payload.sid || !payload.sub) return null;
     const session = await this.prisma.session.findUnique({
       where: { id: payload.sid },
-      include: { device: { select: { erase: true } } },
+      include: { device: true },
     });
     if (!session || session.userId !== payload.sub) return null;
     if (session.revokedAt) {
@@ -49,12 +49,19 @@ export class SessionService {
       }
       return null;
     }
-    return { id: payload.sub, email: payload.email!, sid: payload.sid };
+    return {
+      id: payload.sub,
+      email: payload.email!,
+      sid: payload.sid,
+      device: session.device ?? undefined,
+    };
   }
 
-  async fromToken(token: string) {
+  /** For sockets, which live on after the device row has changed. */
+  async fromToken(token: string): Promise<AuthUser | null> {
     try {
-      return await this.validate(this.jwt.verify(token));
+      const user = await this.validate(this.jwt.verify(token));
+      return user && { id: user.id, email: user.email, sid: user.sid };
     } catch {
       return null;
     }
