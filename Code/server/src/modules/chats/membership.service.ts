@@ -48,13 +48,20 @@ export class MembershipService {
   /** One-to-one chats accept new content only between unblocked contacts. */
   async assertCanPost(membership: Membership) {
     if (membership.conversation.type !== 'DIRECT') return;
-    const other = (await this.memberIds(membership.conversationId)).find(
-      (id) => id !== membership.userId,
-    );
-    if (
-      other === undefined ||
-      !(await this.access.areContacts(membership.userId, other))
-    ) {
+    const { conversationId, userId } = membership;
+    // an accepted request with whoever else is in the chat, in one query
+    const inChat = { participations: { some: { conversationId } } };
+    const contact = await this.prisma.friendRequest.findFirst({
+      where: {
+        status: 'ACCEPTED',
+        OR: [
+          { senderId: userId, receiver: inChat },
+          { receiverId: userId, sender: inChat },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!contact) {
       throw new ForbiddenException('You can only message your contacts');
     }
   }

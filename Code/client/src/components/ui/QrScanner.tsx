@@ -1,6 +1,5 @@
 "use client";
 
-import jsQR from "jsqr";
 import { useEffect, useRef, useState } from "react";
 
 /** Reads one QR code from the camera. Frames are decoded here and discarded. */
@@ -22,6 +21,7 @@ export default function QrScanner({ onRead }: { onRead: (text: string) => void }
       clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };
+    let jsQR: typeof import("jsqr").default;
     const scan = () => {
       const source = video.current;
       if (!source?.videoWidth) return;
@@ -38,6 +38,8 @@ export default function QrScanner({ onRead }: { onRead: (text: string) => void }
     };
     void (async () => {
       try {
+        // fetched when scanning starts, not with the app
+        jsQR = (await import("jsqr")).default;
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "environment" },
         });
