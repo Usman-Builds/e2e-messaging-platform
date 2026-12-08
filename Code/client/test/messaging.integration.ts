@@ -84,7 +84,7 @@ async function client(
     ...options,
   });
   await messenger.start("test device");
-  return { person, api, vault, messenger, errors };
+  return { person, api, device, vault, messenger, errors };
 }
 
 const fresh = (person: Person, wrap?: (api: DeliveryApi) => DeliveryApi) =>
@@ -728,3 +728,40 @@ test("a message deleted before its turn is never sent", async () => {
   await y.messenger.sync();
   assert.deepEqual(await texts(y, chat), ["first", "kept"]);
 });
+
+for (const own of [false, true]) {
+  const how = own ? "we make" : "we receive";
+  test(`closing mid-way through a change ${how} does not lose its notice`, async () => {
+    const [una, vic] = await Promise.all(
+      [`una${+own}`, `vic${+own}`].map(account),
+    );
+    await befriend(una, vic);
+    const [u, v] = await Promise.all([fresh(una), fresh(vic)]);
+    const chat = (await una.request<{ id: number }>("post", "/chats", { userId: vic.id })).id;
+    await say(u, chat, "hi");
+    await v.messenger.sync();
+    await secondDevice(vic);
+    if (!own) await v.messenger.reconcile(chat);
+
+    // the app is closed just as the notice is about to be written
+    const put = u.vault.put.bind(u.vault);
+    let reached = false;
+    u.vault.put = (table, key, value) => {
+      if ((value as { notice?: { kind: string } }).notice?.kind === "device-added") {
+        reached = true;
+        return new Promise<never>(() => {});
+      }
+      return put(table, key, value);
+    };
+    void (own ? u.messenger.reconcile(chat) : u.messenger.sync());
+    for (let i = 0; i < 100 && !reached; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(reached, "the change never arrived");
+    u.vault.put = put;
+
+    // opened again, over the same stored data
+    const again = new Messenger(serverApi(una.request).delivery, u.vault, u.device);
+    await again.sync();
+    const notices = (await again.messages(chat)).filter((m) => m.notice?.kind === "device-added");
+    assert.equal(notices.length, 1);
+  });
+}

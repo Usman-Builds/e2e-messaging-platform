@@ -28,6 +28,7 @@ import type { SealedSignal } from "@/src/lib/messaging/engine";
 import { chatName } from "@/src/lib/format";
 import { playTone } from "@/src/lib/tones";
 import { ChatsService } from "@/src/services/chats.service";
+import { iceServers } from "@/src/lib/calls/ice";
 import { CallsService } from "@/src/services/misc.service";
 import type { Call, GroupCall, ServerChat } from "@/src/types/api";
 import { useSession } from "./E2EProvider";
@@ -192,11 +193,24 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     [restart],
   );
 
+  // asked for on opening the app, and again as a call rings
+  const callId = active?.call.id;
+  useEffect(() => {
+    iceServers().catch(() => undefined);
+  }, [callId]);
+
   /** Everything slow, including the permission prompt, ahead of `connect`. */
   const prepare = useCallback(async (video: boolean) => {
-    const ice = await CallsService.iceServers();
+    const servers = iceServers();
+    // looked at below; the permission prompt may outlast a failure
+    servers.catch(() => undefined);
     const media = await capture(video);
-    return { ice, media };
+    try {
+      return { ice: await servers, media };
+    } catch (err) {
+      media.getTracks().forEach((t) => t.stop());
+      throw err;
+    }
   }, []);
 
   const connect = useCallback(
