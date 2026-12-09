@@ -12,7 +12,7 @@ Please include what you found, how to reproduce it, what an attacker gains, and 
 
 ## In scope
 
-- The client (`Code/client`) and API (`Code/server`) as deployed from `master`.
+- The client (`code/client`) and API (`code/server`) as deployed from `master`.
 - Anything that lets the server, another user or a network attacker read messages, files, stories or call media, forge a sender, add a member or device without a member's signed change, or defeat key verification, key transparency, device linking or the passphrase backup.
 - The wire formats in `docs/PROTOCOL.md`, including the group call frame format, which has had no outside review.
 - Authentication, sessions, two-factor and authorisation on the API.

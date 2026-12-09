@@ -1,6 +1,6 @@
 # End-to-end encryption: status and design
 
-Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Documents/`.
+Measured against *E2EE Platform Requirements: Messaging, Media & Calls* (no longer kept in the repo).
 
 **The app does not fully meet that document.** Messages, files, stories, group details, call set-up and group call media are end-to-end encrypted, devices are linked through one another and account keys are published in a transparency log. Still missing: an independent audit and the other proof in §13, sealed sender, encrypted profiles and private contact discovery (§12). The protocol is described in `PROTOCOL.md`.
 

@@ -11,7 +11,7 @@ projects:
           runtime: node
           region: singapore
           plan: free
-          rootDir: Code/server
+          rootDir: code/server
           buildCommand: npm ci --include=dev && npx prisma generate && npm run build
           # migrations need Neon's direct connection; the app uses the pooled one
           startCommand: DATABASE_URL="${DIRECT_URL:-$DATABASE_URL}" npx prisma migrate deploy && node dist/main.js
@@ -55,7 +55,7 @@ projects:
           runtime: node
           region: singapore
           plan: free
-          rootDir: Code/client
+          rootDir: code/client
           buildCommand: npm ci --include=dev && npm run build
           startCommand: npm run start
           envVars:

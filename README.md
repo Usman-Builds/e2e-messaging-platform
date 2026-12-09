@@ -2,9 +2,8 @@
 
 An end-to-end encrypted messaging platform: one-to-one and group chat, encrypted files and voice notes, one-to-one and group voice and video calls, status stories, contacts, notifications and two-factor authentication.
 
-- `Code/server`: NestJS, Prisma, PostgreSQL, Socket.IO
-- `Code/client`: Next.js, React, TanStack Query, MLS (ts-mls), WebCrypto
-- `Documents`: feature and endpoint specs
+- `code/server`: NestJS, Prisma, PostgreSQL, Socket.IO
+- `code/client`: Next.js, React, TanStack Query, MLS (ts-mls), WebCrypto
 - `docs/PLAN.md`: what was built, where it departs from the spec, and known limits
 
 <p align="center">
@@ -126,7 +125,7 @@ Messages, files, group details, stories and call media are end-to-end encrypted 
 ## Run it
 
 ```bash
-cd Code/server
+cd code/server
 cp .env.example .env          # set JWT_SECRET
 docker compose up -d          # PostgreSQL on 127.0.0.1:55432, or point DATABASE_URL at your own
 npm install

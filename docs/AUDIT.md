@@ -17,8 +17,8 @@ An audit needs people outside the project, so this document cannot make one happ
 ## What to give them
 
 - This repository at a tagged commit, and `docs/E2EE.md` (claims and known gaps), `docs/PROTOCOL.md` (wire format), `docs/PLAN.md` (departures and limits), `CLAUDE.md` (architecture).
-- A disposable environment: `docker compose up -d` in `Code/server` starts PostgreSQL; `docs/DEPLOY.md` covers the rest. Call tests need Cloudflare Realtime credentials of their own.
-- The test suites, which show what is already checked: `npm test` and `npm run test:integration` in `Code/client`, `npm test` and `npm run test:e2e` in `Code/server`.
+- A disposable environment: `docker compose up -d` in `code/server` starts PostgreSQL; `docs/DEPLOY.md` covers the rest. Call tests need Cloudflare Realtime credentials of their own.
+- The test suites, which show what is already checked: `npm test` and `npm run test:integration` in `code/client`, `npm test` and `npm run test:e2e` in `code/server`.
 
 ## Known gaps the auditor should not have to find
 
@@ -30,4 +30,4 @@ Audit the protocol and `ts-mls` first, because a flaw there changes the rest. A 
 
 ## Reproducible builds
 
-`Code/client/scripts/build-manifest.mjs` prints a hash of every file the web build serves, and the build id is fixed by `BUILD_ID`, so two builds of one commit can be compared. See `docs/REPRODUCIBLE.md` for what is and is not reproducible.
+`code/client/scripts/build-manifest.mjs` prints a hash of every file the web build serves, and the build id is fixed by `BUILD_ID`, so two builds of one commit can be compared. See `docs/REPRODUCIBLE.md` for what is and is not reproducible.
