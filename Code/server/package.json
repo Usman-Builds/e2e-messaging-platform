@@ -90,5 +90,9 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
+  },
+  "overrides": {
+    "effect": "^3.22.4",
+    "deepmerge-ts": "^8.0.2"
   }
 }
