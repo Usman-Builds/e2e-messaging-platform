@@ -50,6 +50,9 @@ model User {
   twoFactorBackupCodes String[] @default([])
   twoFactorLastStep    Int?
 
+  /// set once the owner has shown they can read mail sent to the address
+  emailVerifiedAt DateTime?
+
   // failed password or second-factor attempts since the last success
   failedAttempts Int       @default(0)
   lockedUntil    DateTime?

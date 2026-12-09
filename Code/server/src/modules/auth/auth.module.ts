@@ -5,6 +5,7 @@ import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
 import { AttemptsService } from './attempts.service';
 import { AuthService } from './auth.service';
+import { MailService } from './mail.service';
 import { SessionService } from './session.service';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -31,6 +32,7 @@ import { TwoFactorService } from './two-factor.service';
   providers: [
     AuthService,
     AttemptsService,
+    MailService,
     SessionService,
     TwoFactorService,
     JwtStrategy,

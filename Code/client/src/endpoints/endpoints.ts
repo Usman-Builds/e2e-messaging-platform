@@ -6,6 +6,8 @@ export const ENDPOINTS = {
     REGISTER: "/auth/register",
     LOGIN: "/auth/login",
     LOGOUT: "/auth/logout",
+    VERIFY_EMAIL: "/auth/verify-email",
+    RESEND_VERIFICATION: "/auth/verify-email/resend",
     GOOGLE: "/auth/google",
     TWO_FACTOR: (step: "verify" | "setup" | "enable" | "disable") =>
       `/auth/2fa/${step}`,

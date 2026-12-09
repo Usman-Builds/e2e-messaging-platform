@@ -22,6 +22,7 @@ export default function RegisterPage() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [waiting, setWaiting] = useState(false);
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     setForm({
@@ -35,8 +36,9 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      await AuthService.register(form);
-      window.location.assign("/username");
+      const res = await AuthService.register(form);
+      if ("verificationRequired" in res) setWaiting(true);
+      else window.location.assign("/username");
     } catch (err) {
       notify.error(errorMessage(err, "Registration failed"));
     } finally {
@@ -47,6 +49,23 @@ export default function RegisterPage() {
   const handleGoogle = () => {
     AuthService.googleLogin();
   };
+
+  if (waiting) {
+    return (
+      <div className="auth-page">
+        <form className="auth-card" onSubmit={(e) => e.preventDefault()}>
+          <h2 className="text-lg font-semibold">Check your email</h2>
+          <p className="text-sm text-muted">
+            If {form.email} can receive mail, a link to confirm it is on its way.
+            Open it, then sign in.
+          </p>
+          <Link href="/login" className="btn text-center">
+            Go to sign in
+          </Link>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <PublicPageGuard>

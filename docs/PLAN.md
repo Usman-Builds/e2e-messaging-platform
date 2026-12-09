@@ -57,4 +57,7 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - Group names and pictures reach a newly added device only once the member who added it is next online; until then it shows "Group".
 - Group calls need Cloudflare Realtime and a browser that exposes encoded frames. They have been tested through Cloudflare with up to three Chrome browsers on one machine, not across networks or in other browsers. They send plain Opus, without the redundant audio of one-to-one calls, and one video quality for everyone.
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
+- The access token is kept in the browser's `localStorage`. An `HttpOnly` cookie would need the web app and API on one site; on the default `onrender.com` addresses they are not, and browsers block such cookies. Scripts run only with a per-request nonce, which blocks injected markup, and the token lasts a day.
+- Email confirmation of new accounts, and the matching hiding of which addresses have accounts, work only once `SMTP_URL` and `MAIL_FROM` are set (`DEPLOY.md`). Until then anyone can register any address, and sign-up says when one is taken.
+- Encrypted files are public raw files at Cloudinary, found only by an unguessable id. Authenticated delivery would need every stored file moved and could not be tested without the Cloudinary secret.
 - The requirements in `Documents/` are not met yet; see `E2EE.md`.
