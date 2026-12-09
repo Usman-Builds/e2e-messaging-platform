@@ -7,6 +7,51 @@ An end-to-end encrypted messaging platform: one-to-one and group chat, encrypted
 - `Documents`: feature and endpoint specs
 - `docs/PLAN.md`: what was built, where it departs from the spec, and known limits
 
+<p align="center">
+  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="880" alt="Privy demo: two devices exchanging messages and an image, with a reply and a like"></a>
+</p>
+<p align="center">
+  <a href="docs/media/demo.mp4"><b>Watch the full 45-second demo (MP4)</b></a><br>
+  <sub>Alice's device on the left, Ben's on the right: messages, an image, safety numbers, a video call and a status story.</sub>
+</p>
+
+## Screenshots
+
+The demo and screenshots come from a local run with made-up people; nothing in them is real data.
+
+<table>
+<tr>
+<td align="center"><img src="docs/media/chat.png" width="440" alt="Direct chat: replies, reactions and encrypted images"><br><sub>Direct chat: replies, reactions and encrypted images</sub></td>
+<td align="center"><img src="docs/media/group.png" width="440" alt="Group chat"><br><sub>Group chat</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/call.png" width="440" alt="Video call with a verification code both people can read aloud"><br><sub>Video call with a verification code both people can read aloud</sub></td>
+<td align="center"><img src="docs/media/safety-number.png" width="440" alt="Safety number, to check that no one is in the middle"><br><sub>Safety number, to check that no one is in the middle</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/status.png" width="440" alt="Status stories, with views and likes"><br><sub>Status stories, with views and likes</sub></td>
+<td align="center"><img src="docs/media/contacts.png" width="440" alt="Contacts"><br><sub>Contacts</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/calls.png" width="440" alt="Call history"><br><sub>Call history</sub></td>
+<td align="center"><img src="docs/media/security.png" width="440" alt="Account security and two-factor authentication"><br><sub>Account security and two-factor authentication</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/devices.png" width="440" alt="Linked devices"><br><sub>Linked devices</sub></td>
+<td align="center"><img src="docs/media/chat-light.png" width="440" alt="Light theme"><br><sub>Light theme</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/mobile-chats.png" width="205" alt="Chat list on a phone"> <img src="docs/media/mobile-chat.png" width="205" alt="A conversation on a phone"><br><sub>On a phone</sub></td>
+<td align="center"><img src="docs/media/login.png" width="215" alt="Sign in"> <img src="docs/media/register.png" width="215" alt="Create an account"><br><sub>Sign in and sign up</sub></td>
+</tr>
+</table>
+
+## How private is it
+
+Messages, files, group details, stories and call media are end-to-end encrypted with MLS (RFC 9420, a post-quantum hybrid suite). Keys are made on each device, and the server never holds a plaintext message, file or private key. The server does see who talks to whom and when, and people's names and pictures.
+
+**It has not had an independent security audit**, and the web app's code is delivered by the server, which is a limit of any web client. The status against the requirements, and what is still missing, are in [`docs/E2EE.md`](docs/E2EE.md); the protocol is in [`docs/PROTOCOL.md`](docs/PROTOCOL.md). To report a vulnerability see [`SECURITY.md`](SECURITY.md).
+
 ## Run it
 
 ```bash
