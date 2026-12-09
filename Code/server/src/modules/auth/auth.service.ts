@@ -60,6 +60,22 @@ export class AuthService {
     );
   }
 
+  /**
+   * Removes accounts that asked for confirmation and never completed it, so an
+   * address cannot be held by someone who does not own it. Accounts made while
+   * mail was off are not touched.
+   */
+  async purgeUnconfirmed(olderThanMs = 24 * 60 * 60 * 1000) {
+    if (!this.verifying) return;
+    await this.prisma.user.deleteMany({
+      where: {
+        emailVerifiedAt: null,
+        verificationSentAt: { lt: new Date(Date.now() - olderThanMs) },
+        provider: 'LOCAL',
+      },
+    });
+  }
+
   async verifyEmail(token: string) {
     let payload: { sub?: number; email?: string; purpose?: string };
     try {
@@ -92,7 +108,8 @@ export class AuthService {
   async resendVerification(email: string) {
     if (this.verifying) {
       const user = await this.findByEmail(email);
-      if (user && !user.emailVerifiedAt) await this.sendVerification(user);
+      // not waited for: the time taken would show whether the address exists
+      if (user && !user.emailVerifiedAt) void this.sendVerification(user);
     }
     return { sent: true };
   }
@@ -122,7 +139,13 @@ export class AuthService {
         );
       } else {
         const created = await this.prisma.user.create({
-          data: { email, name: dto.name, provider: 'LOCAL', password },
+          data: {
+            email,
+            name: dto.name,
+            provider: 'LOCAL',
+            password,
+            verificationSentAt: new Date(),
+          },
         });
         void this.sendVerification(created);
       }

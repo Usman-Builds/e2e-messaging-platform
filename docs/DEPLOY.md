@@ -39,7 +39,7 @@ The API checks its settings at start and refuses a `JWT_SECRET` under 32 charact
 
 - Google sign-in: set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALLBACK_URL=https://<api>/auth/google/callback`.
 - Browser push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
-- Email and SMS: `SMTP_URL`, `MAIL_FROM`, `TWILIO_*`. Setting `SMTP_URL` and `MAIL_FROM` also turns on email confirmation: a new account cannot sign in until its owner opens the link mailed to it, and sign-up answers the same for an address that already has an account. Accounts that exist when the feature first ships count as confirmed; ones created while mail was off must confirm (the sign-in page offers to resend the link). `EMAIL_VERIFICATION=off` keeps mail without the requirement.
+- Email and SMS: `SMTP_URL`, `MAIL_FROM`, `TWILIO_*`. Setting `SMTP_URL` and `MAIL_FROM` also turns on email confirmation: a new account cannot sign in until its owner opens the link mailed to it, and sign-up answers the same for an address that already has an account. Accounts that exist when the feature first ships count as confirmed; ones created while mail was off must confirm (the sign-in page offers to resend the link). `EMAIL_VERIFICATION=off` keeps mail without the requirement. An account that was asked to confirm and has not within 24 hours is deleted, so an address cannot be held by someone who does not own it; accounts made while mail was off are never deleted this way.
 
 ## Limits of this setup
 

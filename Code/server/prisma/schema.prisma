@@ -52,6 +52,9 @@ model User {
 
   /// set once the owner has shown they can read mail sent to the address
   emailVerifiedAt DateTime?
+  /// set at sign-up when confirmation was asked for, so unconfirmed accounts
+  /// made through that flow can be cleared; accounts made without it never are
+  verificationSentAt DateTime?
 
   // failed password or second-factor attempts since the last success
   failedAttempts Int       @default(0)
