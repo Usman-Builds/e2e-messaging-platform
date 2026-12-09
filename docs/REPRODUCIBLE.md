@@ -4,14 +4,14 @@ Web delivery is the weak point of any browser-based E2EE app: whoever serves the
 
 ## What exists
 
-- `generateBuildId` in `Code/client/next.config.ts` fixes the build id to `BUILD_ID`, else `RENDER_GIT_COMMIT`, else `local`. Without it Next picks a random id and no two builds match.
-- `Code/client/scripts/build-manifest.mjs` prints a SHA-256 of every file in `.next/static` (everything the browser runs), then one hash of the list.
+- `generateBuildId` in `code/client/next.config.ts` fixes the build id to `BUILD_ID`, else `RENDER_GIT_COMMIT`, else `local`. Without it Next picks a random id and no two builds match.
+- `code/client/scripts/build-manifest.mjs` prints a SHA-256 of every file in `.next/static` (everything the browser runs), then one hash of the list.
 
 ## How to check a build
 
 ```
 git checkout <commit>
-cd Code/client
+cd code/client
 npm ci
 BUILD_ID=<commit> NEXT_PUBLIC_API_URL=<the API's address> npm run build
 node scripts/build-manifest.mjs

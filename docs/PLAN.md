@@ -1,6 +1,6 @@
 # Completion plan
 
-Source specs: `Documents/Features.docx`, `Documents/Endpoints.docx`.
+Source specs: the original feature and endpoint documents (no longer kept in the repo).
 
 ## Starting point
 
@@ -59,5 +59,5 @@ Not exercised against real providers: Google sign-in, browser push delivery, SMT
 - The scheduler assumes a single server instance. Uploads go to local disk unless Cloudinary is configured.
 - The access token is kept in the browser's `localStorage`. An `HttpOnly` cookie would need the web app and API on one site; on the default `onrender.com` addresses they are not, and browsers block such cookies. Scripts run only with a per-request nonce, which blocks injected markup, and the token lasts a day.
 - Email confirmation of new accounts, and the matching hiding of which addresses have accounts, work only once `SMTP_URL` and `MAIL_FROM` are set (`DEPLOY.md`). Until then anyone can register any address, and sign-up says when one is taken.
-- Encrypted files uploaded to Cloudinary are stored as `authenticated`: only a URL the API signs with its secret returns them. Files uploaded before that are still public raw files, found only by an unguessable id, and are read from that address until they expire or are removed, or until `Code/server/scripts/private-media.mjs --apply` is run to make them private (a dry run without `--apply` lists them). The signing follows Cloudinary's documented rule and is unit-tested against its published example, but has not been run against a live Cloudinary account.
-- The requirements in `Documents/` are not met yet; see `E2EE.md`.
+- Encrypted files uploaded to Cloudinary are stored as `authenticated`: only a URL the API signs with its secret returns them. Files uploaded before that are still public raw files, found only by an unguessable id, and are read from that address until they expire or are removed, or until `code/server/scripts/private-media.mjs --apply` is run to make them private (a dry run without `--apply` lists them). The signing follows Cloudinary's documented rule and is unit-tested against its published example, but has not been run against a live Cloudinary account.
+- The requirements document is not met yet; see `E2EE.md`.

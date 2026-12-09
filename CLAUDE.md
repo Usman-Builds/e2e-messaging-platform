@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 "Privy", an end-to-end encrypted messaging platform: contacts, direct and group chat, encrypted media, one-to-one and group WebRTC calls, status stories, notifications and 2FA.
 
-Two independent npm packages with no root `package.json`: `Code/client` (Next.js 16 App Router, React 19, Tailwind 4, TanStack Query) and `Code/server` (NestJS 11, Prisma 6, PostgreSQL, Socket.IO). Run commands from inside the relevant package. `Documents/` holds the specs as `.docx`; `docs/PLAN.md` records departures from them and known limits.
+Two independent npm packages with no root `package.json`: `code/client` (Next.js 16 App Router, React 19, Tailwind 4, TanStack Query) and `code/server` (NestJS 11, Prisma 6, PostgreSQL, Socket.IO). Run commands from inside the relevant package. `docs/PLAN.md` records departures from the original specs and known limits.
 
 ## Commands
 
-### Server (`Code/server`)
+### Server (`code/server`)
 
 ```bash
 npm run start:dev                      # watch mode, http://localhost:4000
@@ -27,7 +27,7 @@ npx prisma generate                    # regenerate client after schema edits
 
 The e2e suite deletes data, so it ignores `DATABASE_URL`: it uses `TEST_DATABASE_URL`, defaulting to the compose database in schema `e2e` (`test/env.ts`).
 
-### Client (`Code/client`)
+### Client (`code/client`)
 
 ```bash
 npm run dev        # http://localhost:3000
