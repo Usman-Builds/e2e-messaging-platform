@@ -4,6 +4,7 @@ import { leafHash, treeRoot } from '../src/modules/mls/key-log.service';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/modules/auth/auth.service';
 import { MailService } from '../src/modules/auth/mail.service';
 import { setupApp } from '../src/app.setup';
 import { currentStep, totpCode } from '../src/modules/auth/totp';
@@ -305,6 +306,30 @@ describe('Privy API', () => {
         expect(
           await prisma.user.count({ where: { email: 'ann@example.com' } }),
         ).toBe(1);
+      });
+
+      it('clears accounts that never confirmed, and only those', async () => {
+        const email = 'verify3@example.com';
+        await api()
+          .post('/auth/register', { name: 'V', email, password: PASSWORD })
+          .expect(201);
+        // an account made while mail was off, never asked to confirm
+        await prisma.user.update({
+          where: { email: 'cat@example.com' },
+          data: { emailVerifiedAt: null },
+        });
+        const auth = app.get(AuthService);
+        await auth.purgeUnconfirmed(60_000);
+        expect(await prisma.user.count({ where: { email } })).toBe(1);
+        await auth.purgeUnconfirmed(0);
+        expect(await prisma.user.count({ where: { email } })).toBe(0);
+        expect(
+          await prisma.user.count({ where: { email: 'cat@example.com' } }),
+        ).toBe(1);
+        await prisma.user.update({
+          where: { email: 'cat@example.com' },
+          data: { emailVerifiedAt: new Date() },
+        });
       });
 
       it('resends a link without saying whether the address exists', async () => {

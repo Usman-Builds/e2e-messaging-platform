@@ -9,6 +9,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { CallsModule } from '../calls/calls.module';
 import { CallsService } from '../calls/calls.service';
 import { GroupCallsService } from '../calls/group-calls.service';
+import { AuthModule } from '../auth/auth.module';
+import { AuthService } from '../auth/auth.service';
 import { MediaModule } from '../media/media.module';
 import { MediaService } from '../media/media.service';
 import { DeliveryService } from '../mls/delivery.service';
@@ -32,6 +34,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
     private readonly calls: CallsService,
     private readonly groupCalls: GroupCallsService,
     private readonly deliveries: DeliveryService,
+    private readonly auth: AuthService,
   ) {}
 
   onModuleInit() {
@@ -54,6 +57,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
         where: { expiresAt: { lte: new Date() } },
       });
       await this.media.removeOrphans();
+      await this.auth.purgeUnconfirmed();
     } catch (err) {
       this.logger.error(err);
     } finally {
@@ -63,7 +67,7 @@ export class SchedulerService implements OnModuleInit, OnApplicationShutdown {
 }
 
 @Module({
-  imports: [MediaModule, CallsModule, MlsModule],
+  imports: [MediaModule, CallsModule, MlsModule, AuthModule],
   providers: [SchedulerService],
   exports: [SchedulerService],
 })
