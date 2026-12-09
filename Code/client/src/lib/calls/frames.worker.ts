@@ -9,8 +9,14 @@ export interface TransformOptions {
 }
 
 export type WorkerMessage =
-  | { type: "seal"; epoch: number; key: CryptoKey }
-  | { type: "open"; sender: string; epoch: number; key: CryptoKey }
+  | { type: "seal"; epoch: number; key: CryptoKey; sign: CryptoKey; id: string }
+  | {
+      type: "open";
+      sender: string;
+      epoch: number;
+      key: CryptoKey;
+      verify: CryptoKey;
+    }
   | { type: "assign"; slot: string; sender: string }
   | { type: "forget"; sender: string }
   | {
@@ -71,8 +77,12 @@ function pipe(
 }
 
 addEventListener("message", ({ data }: MessageEvent<WorkerMessage>) => {
-  if (data.type === "seal") sealer.use(data.epoch, data.key);
-  if (data.type === "open") opener.add(data.sender, data.epoch, data.key);
+  if (data.type === "seal") {
+    sealer.use(data.epoch, data.key, data.sign, data.id);
+  }
+  if (data.type === "open") {
+    opener.add(data.sender, data.epoch, data.key, data.verify);
+  }
   if (data.type === "forget") opener.forget(data.sender);
   if (data.type === "assign") {
     slots.set(data.slot, data.sender);

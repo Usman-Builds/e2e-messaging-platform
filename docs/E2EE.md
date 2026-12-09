@@ -30,7 +30,7 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 5 | File size padding | Met: padded to size buckets before encryption | |
 | 6 | Call signalling over the encrypted channel | Met | |
 | 6 | Call verification code | Met: eight digits from the MLS exporter and both DTLS fingerprints | |
-| 6 | Group calls the media server cannot read | Met with our own frame format modelled on SFrame, not the RFC 9605 wire format: each frame is encrypted under a per-participant key from the chat's MLS group. Tested through the live media server between browsers on one machine | |
+| 6 | Group calls the media server cannot read | Met with our own frame format modelled on SFrame, not the RFC 9605 wire format: each frame is encrypted under a per-participant key from the chat's MLS group. Every frame is signed by its sender's device key, so a member cannot pose as another. Tested through the live media server between browsers on one machine | |
 | 7 | Safety numbers | Met | |
 | 7 | Warning when a contact's key changes | Met | |
 | 7 | QR comparison and marking a contact verified | Met | |
@@ -46,10 +46,10 @@ Measured against *E2EE Platform Requirements: Messaging, Media & Calls* in `Docu
 | 11 | Content security policy, no analytics | Met | |
 | 11 | Web client code trust | Inherent weakness of web delivery; disclose it | |
 | 12 | Message size padding | Met | |
-| 12 | Sealed sender, encrypted profiles, private discovery | Missing. Names, pictures and bios of people are readable by the server | |
+| 12 | Sealed sender, encrypted profiles, private discovery | Missing. Names, pictures and bios of people are readable by the server. Plan, with open questions: `docs/METADATA.md` | |
 | 12 | Minimal metadata | Partial: reactions, receipts, pins, deletions and group details are inside the encryption; who talks to whom and when is not | |
 | 13 | Published specification | Met: `PROTOCOL.md` | |
-| 13 | Independent audit, bug bounty, reproducible builds | Needs outside parties or a release process. Required before claiming E2EE credibly | |
+| 13 | Independent audit, bug bounty, reproducible builds | Not met. Prepared: `SECURITY.md` (private reporting, no cash rewards), `docs/AUDIT.md` (scope to hand an auditor), `docs/REPRODUCIBLE.md` (two builds on one machine match; nothing compares the live site). The audit and a funded bounty need outside parties. Required before claiming E2EE credibly | |
 
 ## Design of the MLS core
 
@@ -78,9 +78,9 @@ A key must be in the transparency log to be accepted at first contact. Comparing
 
 ## What is left
 
-- **Outside proof (§13)**: an independent audit, including of `ts-mls`; a bug bounty; reproducible builds. These need other people or a release process.
-- **Metadata (§12)**: sealed sender, encrypted profiles, private contact discovery.
-- **Group calls (§6)**: the media server sees who is in a call, their network addresses and the size and timing of frames. Frames are not signed per sender, so a member working with the server could pose as another member. The frame format has had no outside review.
+- **Outside proof (§13)**: an independent audit, including of `ts-mls`; a bug bounty; reproducible builds checked against the live site. These need other people or a release process; the groundwork is in `SECURITY.md`, `docs/AUDIT.md` and `docs/REPRODUCIBLE.md`.
+- **Metadata (§12)**: sealed sender, encrypted profiles, private contact discovery. Planned in `docs/METADATA.md`, waiting for a decision.
+- **Group calls (§6)**: the media server sees who is in a call, their network addresses and the size and timing of frames. The frame format has had no outside review.
 
 ## Disqualifiers in the document
 

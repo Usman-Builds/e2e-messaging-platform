@@ -23,6 +23,7 @@ import {
   members,
   receive,
   serialize,
+  signatureKeys,
   type StoredKeyPackage,
   welcomeRefs,
 } from "../mls/conversation.ts";
@@ -1499,10 +1500,13 @@ export class Messenger {
       await this.lock(() => this.drain());
       state = await this.secret(chatId);
     }
-    const keys: { id: string; key: Bytes }[] = [];
+    const keys: { id: string; key: Bytes; signer: Bytes }[] = [];
+    const signers = signatureKeys(state);
     for (const sender of senders.filter(isMember)) {
       keys.push({
         id: senderId(sender),
+        // who the group says this device is, not who the server says
+        signer: signers.get(`${sender.userId}:${sender.deviceId}`)!,
         key: await exportSecret(
           state,
           "privy:media",
