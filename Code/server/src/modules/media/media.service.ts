@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
@@ -22,6 +23,17 @@ export class MediaService {
     if (file.length > this.storage.maxBytes + 16) {
       throw new PayloadTooLargeException(
         `Files can be up to ${this.storage.maxBytes / 1024 / 1024} MB`,
+      );
+    }
+    // what a person has stored is capped: uploads cost space nobody else can free
+    const { _sum } = await this.prisma.media.aggregate({
+      where: { uploaderId: userId },
+      _sum: { size: true },
+    });
+    const limit = Number(process.env.MAX_STORAGE_MB || 500) * 1024 * 1024;
+    if ((_sum.size ?? 0) + file.length > limit) {
+      throw new ForbiddenException(
+        'Storage limit reached. Files are removed once they expire.',
       );
     }
     const id = randomUUID();

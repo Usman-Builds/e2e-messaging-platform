@@ -17,6 +17,7 @@ import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { SetUsernameDto } from './dto/set-username.dto';
 import {
   ChangePasswordDto,
+  ReauthenticateDto,
   SettingsDto,
   UpdateUserDto,
 } from './dto/update-user.dto';
@@ -70,7 +71,8 @@ export class UserController {
   }
 
   @Delete()
-  remove(@CurrentUser() user: AuthUser) {
-    return this.users.remove(user.id);
+  @UseGuards(RateLimitGuard)
+  remove(@CurrentUser() user: AuthUser, @Body() dto: ReauthenticateDto) {
+    return this.users.remove(user, dto);
   }
 }

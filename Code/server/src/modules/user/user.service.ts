@@ -1,14 +1,47 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { assertAcceptable, BCRYPT_COST } from '../../common/utils/password';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccessService } from '../access/access.service';
+import { AttemptsService } from '../auth/attempts.service';
 import { SessionService } from '../auth/session.service';
+import { TwoFactorService } from '../auth/two-factor.service';
 import { GroupsService } from '../chats/groups.service';
 import { MediaStorage } from '../media/media.storage';
 import { RealtimeService } from '../realtime/realtime.service';
-import { ChangePasswordDto } from './dto/update-user.dto';
+import {
+  ChangePasswordDto,
+  type ReauthenticateDto,
+} from './dto/update-user.dto';
+
+/** How recent a sign-in must be for an account with no password or 2FA. */
+const FRESH_MS = 10 * 60_000;
+
+/** Profile pictures come from our own Cloudinary account or from Google. */
+export function avatarAllowed(url: string, cloud?: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return false;
+  }
+  if (parsed.hostname === 'lh3.googleusercontent.com') return true;
+  return (
+    !!cloud &&
+    parsed.hostname === 'res.cloudinary.com' &&
+    parsed.pathname.startsWith(`/${cloud}/`)
+  );
+}
 
 /** Everything a user may read about themselves. */
 const selfSelect = {
@@ -53,6 +86,9 @@ export class UserService {
     private readonly groups: GroupsService,
     private readonly storage: MediaStorage,
     private readonly realtime: RealtimeService,
+    private readonly attempts: AttemptsService,
+    private readonly twoFactor: TwoFactorService,
+    private readonly config: ConfigService,
   ) {}
 
   async getMe(userId: number) {
@@ -70,6 +106,12 @@ export class UserService {
     data: Prisma.UserUpdateInput & { status?: string },
   ) {
     const { status, ...rest } = data;
+    if (
+      typeof rest.avatar === 'string' &&
+      !avatarAllowed(rest.avatar, this.config.get('CLOUDINARY_CLOUD_NAME'))
+    ) {
+      throw new BadRequestException('That picture address is not allowed');
+    }
     return present(
       await this.prisma.user.update({
         where: { id: userId },
@@ -79,20 +121,58 @@ export class UserService {
     );
   }
 
-  async changePassword(user: AuthUser, dto: ChangePasswordDto) {
+  /**
+   * Proves the person at the keyboard, for actions a stolen session must not be
+   * able to take: the password if there is one, the second-factor code if it is
+   * on, and for an account with neither, a sign-in from the last few minutes.
+   */
+  private async reauthenticate(user: AuthUser, proof: ReauthenticateDto) {
     const row = await this.prisma.user.findUniqueOrThrow({
       where: { id: user.id },
     });
-    if (
-      row.password &&
-      !(await bcrypt.compare(dto.currentPassword ?? '', row.password))
-    ) {
-      throw new BadRequestException('Current password is incorrect');
+    await this.attempts.assertOpen(row.id);
+    if (row.password) {
+      if (
+        !proof.password ||
+        !(await bcrypt.compare(proof.password, row.password))
+      ) {
+        await this.attempts.failed(row.id);
+        throw new BadRequestException('Current password is incorrect');
+      }
     }
+    if (row.twoFactorEnabled) {
+      if (!proof.code) {
+        throw new BadRequestException('Enter your two-factor code');
+      }
+      // a wrong code is a bad request here, not a sign-out
+      await this.twoFactor.assertCode(row.id, proof.code).catch((err) => {
+        throw new BadRequestException(
+          err instanceof Error ? err.message : 'Invalid code',
+        );
+      });
+    }
+    if (!row.password && !row.twoFactorEnabled) {
+      const session = await this.prisma.session.findUnique({
+        where: { id: user.sid },
+      });
+      if (!session || Date.now() - session.createdAt.getTime() > FRESH_MS) {
+        throw new ForbiddenException('Sign in again to do this');
+      }
+    }
+    return row;
+  }
+
+  async changePassword(user: AuthUser, dto: ChangePasswordDto) {
+    const row = await this.reauthenticate(user, {
+      password: dto.currentPassword,
+      code: dto.code,
+    });
+    assertAcceptable(dto.newPassword, { email: row.email, name: row.name });
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { password: await bcrypt.hash(dto.newPassword, 10) },
+      data: { password: await bcrypt.hash(dto.newPassword, BCRYPT_COST) },
     });
+    await this.attempts.succeeded(user.id);
     await this.sessions.revokeOthers(user.id, user.sid);
     return { message: 'Password updated' };
   }
@@ -126,7 +206,9 @@ export class UserService {
     return this.update(userId, { username, isUsername: true });
   }
 
-  async remove(userId: number) {
+  async remove(user: AuthUser, proof: ReauthenticateDto) {
+    await this.reauthenticate(user, proof);
+    const userId = user.id;
     const media = await this.prisma.media.findMany({
       where: { uploaderId: userId },
       select: { id: true },

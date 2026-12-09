@@ -163,8 +163,10 @@ function Unlock({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    if (creating && passphrase.length < 8) {
-      return setError("Use at least 8 characters");
+    if (creating && passphrase.length < 12) {
+      return setError(
+        "Use at least 12 characters. Several unrelated words work well.",
+      );
     }
     if (creating && passphrase !== repeat) {
       return setError("The passphrases do not match");
@@ -226,7 +228,7 @@ function Unlock({
         </h1>
         <p className="text-sm text-muted">
           {creating
-            ? "Choose an encryption passphrase. It protects your account key and never leaves this device. If you lose it, nobody can recover it."
+            ? "Choose an encryption passphrase. It protects your account key, and a stored copy of that key is sealed with it, so make it long: 12 characters or more. If you lose it, nobody can recover it."
             : "Enter your encryption passphrase to use your account on this device. Earlier messages come across only when you link from another device."}
         </p>
         {exists && !resetting && (

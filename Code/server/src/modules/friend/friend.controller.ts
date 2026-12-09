@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RespondFriendRequestDto } from './dto/respond-friend-request.dto';
 import { SendFriendRequestDto } from './dto/send-friend-request.dto';
@@ -22,6 +23,7 @@ export class FriendController {
   constructor(private readonly friends: FriendService) {}
 
   @Post('request')
+  @UseGuards(RateLimitGuard)
   send(@CurrentUser() user: AuthUser, @Body() dto: SendFriendRequestDto) {
     return this.friends.sendRequest(user.id, dto.receiverUsername);
   }

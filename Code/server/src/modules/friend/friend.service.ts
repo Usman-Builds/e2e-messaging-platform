@@ -56,6 +56,20 @@ export class FriendService {
           : 'This user already sent you a request',
       );
     }
+    // asking again at once after a refusal is not allowed
+    const refused = await this.prisma.friendRequest.findFirst({
+      where: {
+        senderId,
+        receiverId,
+        status: 'REJECTED',
+        updatedAt: { gt: new Date(Date.now() - 24 * 3600_000) },
+      },
+    });
+    if (refused) {
+      throw new BadRequestException(
+        'You cannot send a request to this user right now',
+      );
+    }
     // Old rejected rows would otherwise collide with the unique key.
     await this.prisma.friendRequest.deleteMany({ where: between });
     const request = await this.prisma.friendRequest.create({
