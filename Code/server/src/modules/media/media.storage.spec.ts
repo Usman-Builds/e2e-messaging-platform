@@ -1,5 +1,9 @@
 import { ConfigService } from '@nestjs/config';
-import { cloudinarySignature, MediaStorage } from './media.storage';
+import {
+  cloudinarySignature,
+  deliverySignature,
+  MediaStorage,
+} from './media.storage';
 
 const cloud = new ConfigService({
   CLOUDINARY_CLOUD_NAME: 'demo',
@@ -18,6 +22,16 @@ describe('MediaStorage on Cloudinary', () => {
     ).toBe(cloudinarySignature({ public_id: 'a', timestamp: '1' }, 'secret'));
   });
 
+  it('signs delivery URLs the way Cloudinary documents', () => {
+    // the worked example in Cloudinary's delivery URL signature docs
+    expect(
+      deliverySignature(
+        'c_fill,w_300,h_250/e_grayscale/sample-authenticated.png',
+        'abcd',
+      ),
+    ).toBe('s--iDy_JeBq--');
+  });
+
   it('uploads raw files with a signature and reads them back', async () => {
     const calls: [string, FormData | undefined][] = [];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
@@ -30,6 +44,8 @@ describe('MediaStorage on Cloudinary', () => {
     expect(url).toBe('https://api.cloudinary.com/v1_1/demo/raw/upload');
     // Cloudinary refuses raw files with some extensions, ".bin" among them
     expect(form!.get('public_id')).toBe('privy/id1-bin');
+    // stored so that only a URL signed by the server returns it
+    expect(form!.get('type')).toBe('authenticated');
     expect(form!.get('signature')).toMatch(/^[0-9a-f]{40}$/);
     expect(JSON.stringify([...form!.keys()])).not.toContain('secret');
 
@@ -39,8 +55,43 @@ describe('MediaStorage on Cloudinary', () => {
     }
     expect(Buffer.concat(chunks).toString()).toBe('cipher');
     expect(calls[1][0]).toBe(
-      'https://res.cloudinary.com/demo/raw/upload/privy/id1-bin',
+      `https://res.cloudinary.com/demo/raw/authenticated/${deliverySignature('privy/id1-bin', 'secret')}/privy/id1-bin`,
     );
+  });
+
+  it('reads files stored before they were private', async () => {
+    const urls: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      urls.push(url);
+      return Promise.resolve(
+        url.includes('/authenticated/')
+          ? new Response('', { status: 404 })
+          : new Response('old'),
+      );
+    }) as typeof fetch;
+    const chunks: Buffer[] = [];
+    for await (const chunk of await new MediaStorage(cloud).read('id2')) {
+      chunks.push(chunk as Buffer);
+    }
+    expect(Buffer.concat(chunks).toString()).toBe('old');
+    expect(urls[1]).toBe(
+      'https://res.cloudinary.com/demo/raw/upload/privy/id2-bin',
+    );
+  });
+
+  it('deletes both the private and the old public copy', async () => {
+    const forms: FormData[] = [];
+    global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+      forms.push(init!.body as FormData);
+      return Promise.resolve(new Response('{}'));
+    }) as typeof fetch;
+    await new MediaStorage(cloud).remove('id3');
+    expect(forms.map((f) => f.get('type')).sort()).toEqual([
+      'authenticated',
+      'authenticated',
+      'upload',
+      'upload',
+    ]);
   });
 
   it('signs one profile picture per person, and nothing else', () => {
