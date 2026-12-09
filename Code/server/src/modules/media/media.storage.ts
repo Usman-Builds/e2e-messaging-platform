@@ -36,9 +36,26 @@ export function cloudinarySignature(
 }
 
 /**
+ * The part of a Cloudinary delivery URL that proves the server made it: the
+ * first 8 characters of a URL-safe SHA-1 of the path and the API secret.
+ */
+export function deliverySignature(path: string, secret: string) {
+  const digest = createHash('sha1')
+    .update(path + secret)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `s--${digest.slice(0, 8)}--`;
+}
+
+/**
  * Encrypted blobs, on local disk or as Cloudinary raw files. Ids are
  * server-generated UUIDs and the contents are ciphertext. Reads always go
- * through the API, which checks access first.
+ * through the API, which checks access first. At Cloudinary, files are stored
+ * as `authenticated`, so only a URL signed with the API secret returns them;
+ * files stored before that are public and are still read from their old
+ * address until they expire.
  */
 @Injectable()
 export class MediaStorage {
@@ -104,11 +121,13 @@ export class MediaStorage {
     cloud: Cloud,
     action: 'upload' | 'destroy',
     publicId: string,
+    type: 'authenticated' | 'upload',
     file?: Buffer,
   ) {
     const params = {
       public_id: publicId,
       timestamp: String(Math.floor(Date.now() / 1000)),
+      type,
     };
     const form = new FormData();
     for (const [k, v] of Object.entries(params)) form.append(k, v);
@@ -130,7 +149,13 @@ export class MediaStorage {
 
   async save(id: string, data: Buffer, variant: Variant = 'bin') {
     if (this.cloud) {
-      return this.call(this.cloud, 'upload', this.publicId(id, variant), data);
+      return this.call(
+        this.cloud,
+        'upload',
+        this.publicId(id, variant),
+        'authenticated',
+        data,
+      );
     }
     await mkdir(this.dir, { recursive: true });
     await writeFile(this.path(id, variant), data);
@@ -138,9 +163,14 @@ export class MediaStorage {
 
   async read(id: string, variant: Variant = 'bin'): Promise<Readable> {
     if (this.cloud) {
-      const res = await fetch(
-        `https://res.cloudinary.com/${this.cloud.name}/raw/upload/${this.publicId(id, variant)}`,
+      const { name, secret } = this.cloud;
+      const publicId = this.publicId(id, variant);
+      const base = `https://res.cloudinary.com/${name}/raw`;
+      let res = await fetch(
+        `${base}/authenticated/${deliverySignature(publicId, secret)}/${publicId}`,
       );
+      // stored before files were made private
+      if (!res.ok) res = await fetch(`${base}/upload/${publicId}`);
       if (!res.ok || !res.body) throw new NotFoundException('Media not found');
       return Readable.fromWeb(
         res.body as Parameters<typeof Readable.fromWeb>[0],
@@ -152,12 +182,16 @@ export class MediaStorage {
   }
 
   async remove(id: string) {
+    const { cloud } = this;
     await Promise.all(
-      VARIANTS.map((v) =>
-        this.cloud
-          ? this.call(this.cloud, 'destroy', this.publicId(id, v))
-          : rm(this.path(id, v), { force: true }),
-      ),
+      VARIANTS.map(async (v) => {
+        if (!cloud) return rm(this.path(id, v), { force: true });
+        // Cloudinary answers "not found" without an error for the type a file
+        // is not stored as, so both are asked
+        for (const type of ['authenticated', 'upload'] as const) {
+          await this.call(cloud, 'destroy', this.publicId(id, v), type);
+        }
+      }),
     );
   }
 }
