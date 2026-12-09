@@ -28,6 +28,10 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Next names a build at random unless told otherwise, which would make two
+  // builds of one commit differ. Render sets RENDER_GIT_COMMIT.
+  generateBuildId: async () =>
+    process.env.BUILD_ID || process.env.RENDER_GIT_COMMIT || "local",
   images: {
     remotePatterns: [
       {

@@ -331,7 +331,7 @@ export class GroupCallSession {
     const mine = this.view.participants.find((p) => p.userId === this.me)!;
     let sealing = false;
     const current = new Set<string>();
-    for (const { id, key } of keys) {
+    for (const { id, key, signer } of keys) {
       const imported = await crypto.subtle.importKey(
         "raw",
         key,
@@ -341,12 +341,27 @@ export class GroupCallSession {
       );
       key.fill(0);
       if (id === senderId(mine)) {
-        this.post({ type: "seal", epoch, key: imported });
+        // frames are signed with this device's key; the worker cannot export it
+        const sign = await crypto.subtle.importKey(
+          "pkcs8",
+          new Uint8Array(this.messenger.device.signature.signKey),
+          "Ed25519",
+          false,
+          ["sign"],
+        );
+        this.post({ type: "seal", epoch, key: imported, sign, id });
         sealing = true;
       } else {
         current.add(id);
         this.senders.add(id);
-        this.post({ type: "open", sender: id, epoch, key: imported });
+        const verify = await crypto.subtle.importKey(
+          "raw",
+          signer,
+          "Ed25519",
+          false,
+          ["verify"],
+        );
+        this.post({ type: "open", sender: id, epoch, key: imported, verify });
       }
     }
     if (!sealing) throw new Error("This device is not in the conversation");

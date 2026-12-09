@@ -15,6 +15,7 @@ import {
   members,
   receive,
   serialize,
+  signatureKeys,
 } from "./conversation.ts";
 import { pad, unbase64, unpad } from "./encoding.ts";
 import {
@@ -241,3 +242,22 @@ test("one person cannot appear under two account keys", async () => {
   );
 });
 
+
+test("the group lists a signing key a device can use for call frames", async () => {
+  const { device, pins: store } = await person(7);
+  const state = await createConversation(device, CHAT, store);
+  const listed = signatureKeys(state).get(`7:${device.deviceId}`)!;
+  assert.deepEqual(listed, device.signature.publicKey);
+  // the same key pair works with the browser's own Ed25519
+  const sign = await crypto.subtle.importKey(
+    "pkcs8",
+    new Uint8Array(device.signature.signKey),
+    "Ed25519",
+    false,
+    ["sign"],
+  );
+  const verify = await crypto.subtle.importKey("raw", listed, "Ed25519", false, ["verify"]);
+  const data = new Uint8Array([1, 2, 3]);
+  const sig = await crypto.subtle.sign("Ed25519", sign, data);
+  assert.ok(await crypto.subtle.verify("Ed25519", verify, sig, data));
+});

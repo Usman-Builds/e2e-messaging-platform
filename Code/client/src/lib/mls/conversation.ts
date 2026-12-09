@@ -226,6 +226,17 @@ export function members(state: ClientState): Member[] {
   return result;
 }
 
+/** The public signing key the group lists for each device, by user and device. */
+export function signatureKeys(state: ClientState) {
+  const result = new Map<string, Bytes>();
+  for (const m of members(state)) {
+    const node = state.ratchetTree[m.leaf * 2];
+    if (node?.nodeType !== 1) continue;
+    result.set(`${m.userId}:${m.deviceId}`, new Uint8Array(node.leaf.signaturePublicKey));
+  }
+  return result;
+}
+
 /**
  * A reset replaces every device a person had, so two account keys for one
  * person in the same group can only mean that one of them is an impostor.

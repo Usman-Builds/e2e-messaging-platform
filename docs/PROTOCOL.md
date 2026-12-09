@@ -81,13 +81,14 @@ Each participant holds one connection to a forwarding server (Cloudflare Realtim
 
 - **Sender key**: MLS exporter secret of the chat's group, label `privy:media`, context `<call id>|<user id>|<device id>|<join key>`, used for AES-256-GCM. The join key is 128 random bits chosen by the API each time someone joins, and keys change with every epoch of the group.
 - A receiver derives a key only for a device its own group state lists as a member.
-- **Frame**: clear header, ciphertext and tag, IV (12 bytes), epoch (4), header length (1), version `1`. The clear header is 1 byte of Opus, or 10 (key frame) or 3 bytes of VP8. Additional data is the header followed by epoch, length and version.
+- **Frame**: clear header, ciphertext and tag, signature (64 bytes), IV (12 bytes), epoch (4), header length (1), version `2`. The clear header is 1 byte of Opus, or 10 (key frame) or 3 bytes of VP8. Additional data is the header followed by epoch, length and version.
+- **Signature**: Ed25519 by the sender's device signature key, the one in that device's leaf of the MLS group, over `"privy:frame:v2|"`, the sender id (`<user id>:<device id>:<join key>`), a zero byte, then the clear header, ciphertext and tag, and the trailer. Every member holds every sender's frame key, so the key alone cannot say who sent a frame. A receiver takes the public key from its own group state, never from the server, and drops a frame whose signature does not verify before decrypting it. A frame is also refused if the server delivers it in another sender's place, because the sender id is signed.
 - **IV**: 4 random bytes per join, then an 8-byte frame counter. A receiver accepts a counter once, within a window of 4096.
 - A frame that cannot be sealed is not sent; one that cannot be opened is not played.
 - Removing a member makes a new epoch, whose keys they cannot derive. The API also stops forwarding to and from them.
 - The **call code** is eight digits from the exporter, derived the same way (label `privy:call-code`, context `<call id>|group`). It matches for everyone holding the same group keys.
 
-Frames are authenticated as coming from someone in the group, not signed by a particular sender.
+Cost: 64 bytes per frame, which is about 25 kbit/s more for a sender's audio (50 frames a second), and one signature check per received frame. A device key is used here as well as for MLS; the label above keeps the two apart.
 
 ## Stories
 
