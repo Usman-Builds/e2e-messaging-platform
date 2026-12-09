@@ -13,10 +13,14 @@ import { ConfigService } from '@nestjs/config';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../common/guards/rate-limit.guard';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResendVerificationDto, VerifyEmailDto } from './dto/verify-email.dto';
 import { CodeDto, VerifyTwoFactorDto } from './dto/two-factor.dto';
 import { GoogleAuthGuard } from './guards/google.guard';
 import { SessionService } from './session.service';
@@ -35,6 +39,21 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   register(@Body() dto: RegisterDto, @Headers('user-agent') ua: string) {
     return this.auth.register(dto, ua);
+  }
+
+  @Post('verify-email')
+  @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.auth.verifyEmail(dto.token);
+  }
+
+  @Post('verify-email/resend')
+  @HttpCode(200)
+  @UseGuards(RateLimitGuard)
+  @RateLimit(5)
+  resend(@Body() dto: ResendVerificationDto) {
+    return this.auth.resendVerification(dto.email);
   }
 
   @Post('login')

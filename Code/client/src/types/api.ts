@@ -166,4 +166,6 @@ export type AuthResult =
       user: { id: number; isUsername: boolean };
       twoFactorRequired?: undefined;
     }
-  | { twoFactorRequired: true; challengeToken: string };
+  | { twoFactorRequired: true; challengeToken: string }
+  /** sign-up done; the account waits for its email to be confirmed */
+  | { verificationRequired: true; twoFactorRequired?: undefined };

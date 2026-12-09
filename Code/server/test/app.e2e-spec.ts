@@ -4,6 +4,7 @@ import { leafHash, treeRoot } from '../src/modules/mls/key-log.service';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { MailService } from '../src/modules/auth/mail.service';
 import { setupApp } from '../src/app.setup';
 import { currentStep, totpCode } from '../src/modules/auth/totp';
 import {
@@ -78,6 +79,15 @@ class FakeSfu {
 describe('Privy API', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
+  /** records mail instead of sending it; off unless a test turns it on */
+  const mail = {
+    enabled: false,
+    sent: [] as { to: string; subject: string; text: string }[],
+    send(to: string, subject: string, text: string) {
+      this.sent.push({ to, subject, text });
+      return Promise.resolve();
+    },
+  };
   let url: string;
   let ann: User;
   let bob: User;
@@ -148,6 +158,8 @@ describe('Privy API', () => {
     })
       .overrideProvider(Sfu)
       .useValue(sfu)
+      .overrideProvider(MailService)
+      .useValue(mail)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({
       logger: ['error'],
@@ -230,6 +242,83 @@ describe('Privy API', () => {
       await api(user)
         .post('/auth/2fa/disable', { code: enabled.body.backupCodes[1] })
         .expect(200);
+    });
+
+    describe('email verification, when mail is set up', () => {
+      beforeEach(() => {
+        mail.enabled = true;
+        mail.sent = [];
+      });
+      afterEach(() => {
+        mail.enabled = false;
+      });
+
+      const link = (to: string) =>
+        mail.sent
+          .find((m) => m.to === to && /verify-email#token=/.test(m.text))!
+          .text.split('#token=')[1]
+          .split(/\s/)[0];
+
+      it('holds a new account until its email is confirmed', async () => {
+        const email = 'verify1@example.com';
+        const res = await api()
+          .post('/auth/register', { name: 'V', email, password: PASSWORD })
+          .expect(201);
+        expect(res.body).toEqual({ verificationRequired: true });
+        await api()
+          .post('/auth/login', { email, password: PASSWORD })
+          .expect(403);
+        const token = link(email);
+        // a sign-in token is not a confirmation link
+        await api()
+          .post('/auth/verify-email', { token: ann.token })
+          .expect(400);
+        await api().post('/auth/verify-email', { token }).expect(200);
+        await api()
+          .post('/auth/login', { email, password: PASSWORD })
+          .expect(200);
+      });
+
+      it('answers a taken address exactly as a new one', async () => {
+        const fresh = await api()
+          .post('/auth/register', {
+            name: 'V',
+            email: 'verify2@example.com',
+            password: PASSWORD,
+          })
+          .expect(201);
+        const taken = await api()
+          .post('/auth/register', {
+            name: 'V',
+            email: 'ann@example.com',
+            password: PASSWORD,
+          })
+          .expect(201);
+        expect(taken.body).toEqual(fresh.body);
+        // the owner is told, and no second account exists
+        expect(
+          mail.sent.some(
+            (m) =>
+              m.to === 'ann@example.com' && /tried to sign up/i.test(m.subject),
+          ),
+        ).toBe(true);
+        expect(
+          await prisma.user.count({ where: { email: 'ann@example.com' } }),
+        ).toBe(1);
+      });
+
+      it('resends a link without saying whether the address exists', async () => {
+        const unknown = await api()
+          .post('/auth/verify-email/resend', { email: 'nobody@example.com' })
+          .expect(200);
+        const known = await api()
+          .post('/auth/verify-email/resend', { email: 'verify1@example.com' })
+          .expect(200);
+        expect(unknown.body).toEqual(known.body);
+        expect(mail.sent.some((m) => m.to === 'nobody@example.com')).toBe(
+          false,
+        );
+      });
     });
 
     it('refuses weak passwords', async () => {

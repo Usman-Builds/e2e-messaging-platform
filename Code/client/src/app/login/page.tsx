@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { isAxiosError } from "axios";
 import { Irish_Grover } from "next/font/google";
 import { FcGoogle } from "react-icons/fc";
 import { AuthService } from "@/src/services/auth.service";
@@ -24,6 +25,8 @@ export default function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [challenge, setChallenge] = useState<string>();
+  // the password was right but the email has not been confirmed
+  const [unconfirmed, setUnconfirmed] = useState(false);
   // a removed device may arrive here before it had finished erasing itself
   useEffect(() => {
     void finishErasing();
@@ -48,6 +51,7 @@ export default function LoginPage() {
       if (res.twoFactorRequired) setChallenge(res.challengeToken);
       else enter();
     } catch (err) {
+      setUnconfirmed(isAxiosError(err) && err.response?.status === 403);
       notify.error(errorMessage(err, "Invalid credentials"));
     } finally {
       setLoading(false);
@@ -102,6 +106,19 @@ export default function LoginPage() {
           >
             {loading ? "Logging in..." : "Login"}
           </button>
+
+          {unconfirmed && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={async () => {
+                await AuthService.resendVerification(form.email).catch(() => undefined);
+                notify.success("If that address has an account, a new link is on its way");
+              }}
+            >
+              Send the confirmation link again
+            </button>
+          )}
 
           {/* Google Button */}
           <button

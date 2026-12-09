@@ -4,7 +4,7 @@ import { lockCurrent } from "../lib/messaging/browser";
 import type { AuthResult } from "../types/api";
 
 function remember(result: AuthResult) {
-  if (!result.twoFactorRequired) setToken(result.accessToken);
+  if ("accessToken" in result) setToken(result.accessToken);
   return result;
 }
 
@@ -14,6 +14,12 @@ export const AuthService = {
 
   login: async (data: { email: string; password: string }) =>
     remember((await apiClient.post(ENDPOINTS.AUTH.LOGIN, data)).data),
+
+  verifyEmail: async (token: string) =>
+    (await apiClient.post(ENDPOINTS.AUTH.VERIFY_EMAIL, { token })).data,
+
+  resendVerification: async (email: string) =>
+    (await apiClient.post(ENDPOINTS.AUTH.RESEND_VERIFICATION, { email })).data,
 
   verifyTwoFactor: async (challengeToken: string, code: string) =>
     remember(
