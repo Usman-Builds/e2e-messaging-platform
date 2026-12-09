@@ -6,7 +6,13 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { User } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import {
+  assertAcceptable,
+  BCRYPT_COST,
+  spendTime,
+} from '../../common/utils/password';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AttemptsService } from './attempts.service';
 import { RegisterDto } from './dto/register.dto';
 import { SessionService } from './session.service';
 import { TwoFactorService } from './two-factor.service';
@@ -25,6 +31,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly sessions: SessionService,
     private readonly twoFactor: TwoFactorService,
+    private readonly attempts: AttemptsService,
   ) {}
 
   private findByEmail(email: string) {
@@ -38,12 +45,13 @@ export class AuthService {
     if (await this.findByEmail(email)) {
       throw new BadRequestException('Email already registered');
     }
+    assertAcceptable(dto.password, { email, name: dto.name });
     const user = await this.prisma.user.create({
       data: {
         email,
         name: dto.name,
         provider: 'LOCAL',
-        password: await bcrypt.hash(dto.password, 10),
+        password: await bcrypt.hash(dto.password, BCRYPT_COST),
       },
     });
     return this.signIn(user, userAgent);
@@ -51,8 +59,22 @@ export class AuthService {
 
   async login(email: string, password: string, userAgent?: string) {
     const user = await this.findByEmail(email);
-    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+    if (user) await this.attempts.assertOpen(user.id);
+    if (!user?.password) {
+      // an unknown email takes as long as a wrong password
+      await spendTime(password);
       throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!(await bcrypt.compare(password, user.password))) {
+      await this.attempts.failed(user.id);
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (bcrypt.getRounds(user.password) < BCRYPT_COST) {
+      // hashes made at a lower cost are upgraded now that the password is known
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { password: await bcrypt.hash(password, BCRYPT_COST) },
+      });
     }
     return this.completeFirstFactor(user, userAgent);
   }
@@ -76,10 +98,25 @@ export class AuthService {
     } else if (!user.googleId) {
       // Registration does not verify email ownership but Google does, so any
       // password set before this first Google sign-in is discarded.
-      user = await this.prisma.user.update({
-        where: { id: user.id },
-        data: { googleId: profile.googleId, password: null },
-      });
+      // Registration does not prove who owns an email, so a device registered
+      // before this point may belong to someone else: none is kept.
+      const [updated] = await this.prisma.$transaction([
+        this.prisma.user.update({
+          where: { id: user.id },
+          data: { googleId: profile.googleId, password: null },
+        }),
+        this.prisma.keyPackage.deleteMany({
+          where: { device: { userId: user.id } },
+        }),
+        this.prisma.delivery.deleteMany({
+          where: { recipient: { userId: user.id } },
+        }),
+        this.prisma.device.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      ]);
+      user = updated;
       await this.sessions.revokeOthers(user.id, '');
     }
     return this.completeFirstFactor(user, userAgent);
@@ -103,11 +140,15 @@ export class AuthService {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: payload.uid },
     });
+    await this.attempts.succeeded(user.id);
     return this.signIn(user, userAgent);
   }
 
   private async completeFirstFactor(user: User, userAgent?: string) {
-    if (!user.twoFactorEnabled) return this.signIn(user, userAgent);
+    if (!user.twoFactorEnabled) {
+      await this.attempts.succeeded(user.id);
+      return this.signIn(user, userAgent);
+    }
     return {
       twoFactorRequired: true as const,
       challengeToken: this.jwt.sign(

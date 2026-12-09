@@ -16,16 +16,19 @@ function Password() {
   const client = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const [code, setCode] = useState("");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
       await UserService.changePassword({
         currentPassword: current || undefined,
+        code: code || undefined,
         newPassword: next,
       });
       setCurrent("");
       setNext("");
+      setCode("");
       toast.success("Password updated. Other devices were signed out.");
       await client.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
@@ -49,6 +52,16 @@ function Password() {
           autoComplete="current-password"
           value={current}
           onChange={(e) => setCurrent(e.target.value)}
+        />
+      )}
+      {me.twoFactorEnabled && (
+        <input
+          className="field"
+          placeholder="Two-factor code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
         />
       )}
       <input
@@ -170,7 +183,12 @@ function Danger() {
     await AuthService.logout();
   };
 
-  const remove = async () => {
+  const [deleting, setDeleting] = useState(false);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+
+  const remove = async (e: FormEvent) => {
+    e.preventDefault();
     const sure = await ask({
       title: "Delete your account?",
       message: "It is deleted permanently. This cannot be undone.",
@@ -179,7 +197,10 @@ function Danger() {
     });
     if (!sure) return;
     try {
-      await UserService.remove();
+      await UserService.remove({
+        password: password || undefined,
+        code: code || undefined,
+      });
       await wipeLocal(me.id);
       // the session went with the account, so there is nothing to revoke
       setToken(null);
@@ -199,9 +220,48 @@ function Danger() {
       <button className="btn-ghost self-start" onClick={erase}>
         Log out and erase this device
       </button>
-      <button className="btn-danger self-start" onClick={remove}>
-        Delete account
-      </button>
+      {deleting ? (
+        <form onSubmit={remove} className="flex flex-col gap-2">
+          <p className="text-sm text-muted">
+            Confirm it is you. If you signed in with Google and have no
+            password, sign in again first.
+          </p>
+          {me.hasPassword && (
+            <input
+              type="password"
+              className="field"
+              placeholder="Password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+          {me.twoFactorEnabled && (
+            <input
+              className="field"
+              placeholder="Two-factor code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          )}
+          <div className="flex gap-2">
+            <button className="btn-danger">Delete account</button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setDeleting(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button className="btn-danger self-start" onClick={() => setDeleting(true)}>
+          Delete account
+        </button>
+      )}
     </section>
   );
 }

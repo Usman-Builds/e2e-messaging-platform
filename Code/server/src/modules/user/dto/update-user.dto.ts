@@ -58,7 +58,14 @@ export class UpdateUserDto extends ProfileDto {
   @IsOptional() @IsBoolean() groupAdd?: boolean;
 }
 
+/** What a person gives to show it is them before a sensitive action. */
+export class ReauthenticateDto {
+  @IsOptional() @IsString() @MaxLength(72) password?: string;
+  @IsOptional() @IsString() @MaxLength(20) code?: string;
+}
+
 export class ChangePasswordDto {
-  @IsOptional() @IsString() currentPassword?: string;
+  @IsOptional() @IsString() @MaxLength(72) currentPassword?: string;
+  @IsOptional() @IsString() @MaxLength(20) code?: string;
   @IsString() @MinLength(8) @MaxLength(72) newPassword: string;
 }

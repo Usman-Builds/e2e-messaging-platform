@@ -4,14 +4,19 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
+import { isSealed, open, seal } from '../../common/utils/secret-box';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AttemptsService } from './attempts.service';
 import { generateSecret, verifyTotp } from './totp';
 
 const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 
 @Injectable()
 export class TwoFactorService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly attempts: AttemptsService,
+  ) {}
 
   private find(userId: number) {
     return this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
@@ -25,7 +30,7 @@ export class TwoFactorService {
     const secret = generateSecret();
     await this.prisma.user.update({
       where: { id: userId },
-      data: { twoFactorSecret: secret },
+      data: { twoFactorSecret: seal(secret) },
     });
     const label = encodeURIComponent(user.email);
     return {
@@ -39,7 +44,7 @@ export class TwoFactorService {
     if (user.twoFactorEnabled || !user.twoFactorSecret) {
       throw new BadRequestException('Start two-factor setup first');
     }
-    const step = verifyTotp(user.twoFactorSecret, code);
+    const step = verifyTotp(open(user.twoFactorSecret), code);
     if (step === null) throw new BadRequestException('Invalid code');
     const backupCodes = Array.from({ length: 8 }, () =>
       randomBytes(5).toString('hex'),
@@ -75,7 +80,9 @@ export class TwoFactorService {
     if (!user.twoFactorEnabled || !user.twoFactorSecret) {
       throw new BadRequestException('Two-factor authentication is off');
     }
-    const step = verifyTotp(user.twoFactorSecret, code);
+    await this.attempts.assertOpen(userId);
+    const secret = open(user.twoFactorSecret);
+    const step = verifyTotp(secret, code);
     if (step !== null) {
       const { count } = await this.prisma.user.updateMany({
         where: {
@@ -87,7 +94,16 @@ export class TwoFactorService {
         },
         data: { twoFactorLastStep: step },
       });
-      if (count) return;
+      if (count) {
+        // secrets stored before sealing existed are sealed on first use
+        if (!isSealed(user.twoFactorSecret)) {
+          await this.prisma.user.update({
+            where: { id: userId },
+            data: { twoFactorSecret: seal(secret) },
+          });
+        }
+        return;
+      }
     }
     const hashed = hash(code);
     if (user.twoFactorBackupCodes.includes(hashed)) {
@@ -101,6 +117,7 @@ export class TwoFactorService {
       });
       return;
     }
+    await this.attempts.failed(userId);
     throw new UnauthorizedException('Invalid code');
   }
 }

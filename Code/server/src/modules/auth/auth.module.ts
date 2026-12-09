@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AuthController } from './auth.controller';
+import { AttemptsService } from './attempts.service';
 import { AuthService } from './auth.service';
 import { SessionService } from './session.service';
 import { GoogleStrategy } from './strategies/google.strategy';
@@ -29,6 +30,7 @@ import { TwoFactorService } from './two-factor.service';
   controllers: [AuthController],
   providers: [
     AuthService,
+    AttemptsService,
     SessionService,
     TwoFactorService,
     JwtStrategy,
@@ -39,6 +41,6 @@ import { TwoFactorService } from './two-factor.service';
         config.get('GOOGLE_CLIENT_ID') ? new GoogleStrategy(config) : null,
     },
   ],
-  exports: [AuthService, SessionService],
+  exports: [AuthService, SessionService, AttemptsService, TwoFactorService],
 })
 export class AuthModule {}

@@ -14,7 +14,10 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../common/guards/rate-limit.guard';
 import { MediaService } from './media.service';
 import { MediaStorage } from './media.storage';
 
@@ -36,6 +39,8 @@ class MediaController {
   }
 
   @Post('upload')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(30)
   @UseInterceptors(
     FileFieldsInterceptor(
       [

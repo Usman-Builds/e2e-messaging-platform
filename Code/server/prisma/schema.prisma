@@ -50,6 +50,10 @@ model User {
   twoFactorBackupCodes String[] @default([])
   twoFactorLastStep    Int?
 
+  // failed password or second-factor attempts since the last success
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+
   // MLS account identity: the public key, and the secret half encrypted by the client
   identityKey       String?
   identityBackup    String?

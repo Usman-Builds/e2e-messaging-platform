@@ -17,6 +17,7 @@ export const UserService = {
 
   changePassword: async (data: {
     currentPassword?: string;
+    code?: string;
     newPassword: string;
   }) => (await apiClient.put(ENDPOINTS.USERS.PASSWORD, data)).data,
 
@@ -30,5 +31,7 @@ export const UserService = {
   setUsername: async (username: string): Promise<Me> =>
     (await apiClient.post(ENDPOINTS.USERS.SET_USERNAME, { username })).data,
 
-  remove: async () => (await apiClient.delete(ENDPOINTS.USERS.DELETE)).data,
+  /** Needs the password, and the two-factor code if it is on. */
+  remove: async (proof: { password?: string; code?: string }) =>
+    (await apiClient.delete(ENDPOINTS.USERS.DELETE, { data: proof })).data,
 };

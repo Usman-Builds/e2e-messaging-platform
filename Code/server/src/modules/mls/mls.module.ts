@@ -16,6 +16,10 @@ import {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../common/guards/rate-limit.guard';
 import { ChatsModule } from '../chats/chats.module';
 import { MediaModule } from '../media/media.module';
 import { DeliveryService } from './delivery.service';
@@ -52,6 +56,8 @@ class MlsController {
   }
 
   @Put('identity')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(20)
   saveIdentity(@CurrentUser() user: AuthUser, @Body() dto: IdentityDto) {
     return this.devices.saveIdentity(user, dto);
   }
@@ -62,6 +68,8 @@ class MlsController {
   }
 
   @Post('devices')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(20)
   register(@CurrentUser() user: AuthUser, @Body() dto: RegisterDeviceDto) {
     return this.devices.register(user, dto);
   }
@@ -77,6 +85,8 @@ class MlsController {
   }
 
   @Post('links')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(10)
   requestLink(@CurrentUser() user: AuthUser, @Body() dto: LinkRequestDto) {
     return this.links.request(user, dto);
   }
@@ -112,6 +122,8 @@ class MlsController {
   }
 
   @Post('key-packages')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(30)
   publish(@CurrentUser() user: AuthUser, @Body() dto: KeyPackagesDto) {
     return this.devices.publishKeyPackages(user, dto);
   }
@@ -122,6 +134,8 @@ class MlsController {
   }
 
   @Post('chats/:chatId/claim')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(30)
   @HttpCode(200)
   claim(
     @CurrentUser() user: AuthUser,
@@ -132,6 +146,8 @@ class MlsController {
   }
 
   @Post('chats/:chatId/commit')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(60)
   @HttpCode(200)
   commit(
     @CurrentUser() user: AuthUser,
@@ -142,12 +158,16 @@ class MlsController {
   }
 
   @Post('chats/:chatId/resync')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(30)
   @HttpCode(200)
   resync(@CurrentUser() user: AuthUser, @ChatId() chatId: number) {
     return this.delivery.resync(user, chatId);
   }
 
   @Post('chats/:chatId/messages')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(600)
   send(
     @CurrentUser() user: AuthUser,
     @ChatId() chatId: number,

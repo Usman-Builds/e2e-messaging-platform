@@ -23,6 +23,7 @@ interface User {
   username: string;
 }
 
+const PASSWORD = 'river-lamp-42-cobalt';
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 const account = (name: string) => ({
   identityKey: b64(name),
@@ -104,7 +105,7 @@ describe('Privy API', () => {
   async function createUser(name: string): Promise<User> {
     const email = `${name}@example.com`;
     const res = await api()
-      .post('/auth/register', { name, email, password: 'password123' })
+      .post('/auth/register', { name, email, password: PASSWORD })
       .expect(201);
     const user = {
       id: res.body.user.id,
@@ -209,7 +210,7 @@ describe('Privy API', () => {
         .post('/auth/2fa/enable', { code: code() })
         .expect(200);
       const login = await api()
-        .post('/auth/login', { email: user.email, password: 'password123' })
+        .post('/auth/login', { email: user.email, password: PASSWORD })
         .expect(200);
       expect(login.body.twoFactorRequired).toBe(true);
       expect(login.body.accessToken).toBeUndefined();
@@ -231,10 +232,113 @@ describe('Privy API', () => {
         .expect(200);
     });
 
+    it('refuses weak passwords', async () => {
+      await api()
+        .post('/auth/register', {
+          name: 'Weak',
+          email: `weak${Date.now()}@example.test`,
+          password: 'Password123',
+        })
+        .expect(400);
+    });
+
+    it('locks an account after repeated wrong passwords, by account and not by address', async () => {
+      const user = await createUser('lock');
+      for (let i = 0; i < 10; i++) {
+        await api()
+          .post('/auth/login', { email: user.email, password: 'not-it-' + i })
+          .expect(401);
+      }
+      // even the right password waits, and a different address would not help
+      await api()
+        .post('/auth/login', { email: user.email, password: PASSWORD })
+        .expect(429);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lockedUntil: null },
+      });
+      await api()
+        .post('/auth/login', { email: user.email, password: PASSWORD })
+        .expect(200);
+    });
+
+    it('limits guesses at the second factor for the whole account', async () => {
+      const user = await createUser('guess');
+      const setup = await api(user).post('/auth/2fa/setup').expect(201);
+      await api(user)
+        .post('/auth/2fa/enable', {
+          code: totpCode(setup.body.secret, currentStep()),
+        })
+        .expect(200);
+      const login = await api()
+        .post('/auth/login', { email: user.email, password: PASSWORD })
+        .expect(200);
+      const { challengeToken } = login.body;
+      for (let i = 0; i < 10; i++) {
+        await api()
+          .post('/auth/2fa/verify', { challengeToken, code: '00000' + i })
+          .expect(401);
+      }
+      // a correct code is refused too, and so is a fresh challenge
+      await api()
+        .post('/auth/2fa/verify', {
+          challengeToken,
+          code: totpCode(setup.body.secret, currentStep() + 1),
+        })
+        .expect(429);
+    });
+
+    it('asks for the second factor to change a password', async () => {
+      const user = await createUser('twice');
+      const setup = await api(user).post('/auth/2fa/setup').expect(201);
+      await api(user)
+        .post('/auth/2fa/enable', {
+          code: totpCode(setup.body.secret, currentStep()),
+        })
+        .expect(200);
+      await api(user)
+        .put('/users/me/password', {
+          currentPassword: PASSWORD,
+          newPassword: 'another-good-one-9',
+        })
+        .expect(400);
+    });
+
+    it('stores the two-factor secret sealed', async () => {
+      const user = await createUser('sealed');
+      const setup = await api(user).post('/auth/2fa/setup').expect(201);
+      const row = await prisma.user.findUniqueOrThrow({
+        where: { id: user.id },
+      });
+      expect(row.twoFactorSecret).toMatch(/^enc:v1:/);
+      expect(row.twoFactorSecret).not.toContain(setup.body.secret);
+    });
+
+    it('accepts only pictures from our own storage or Google', async () => {
+      const user = await createUser('pic');
+      await api(user)
+        .patch('/users', { avatar: 'https://evil.example/a.png' })
+        .expect(400);
+      await api(user)
+        .patch('/users', { avatar: 'https://lh3.googleusercontent.com/a/x' })
+        .expect(200);
+    });
+
+    it('refuses a push address that is not a push service', async () => {
+      const user = await createUser('push');
+      await api(user)
+        .post('/notifications/push-subscription', {
+          endpoint: 'https://169.254.169.254/latest',
+          p256dh: 'a',
+          auth: 'b',
+        })
+        .expect(400);
+    });
+
     it('revokes sessions on logout and password change', async () => {
       const user = await createUser('lou');
       const second = await api()
-        .post('/auth/login', { email: user.email, password: 'password123' })
+        .post('/auth/login', { email: user.email, password: PASSWORD })
         .expect(200);
       const other = { ...user, token: second.body.accessToken };
       await api(user)
@@ -245,7 +349,7 @@ describe('Privy API', () => {
         .expect(400);
       await api(user)
         .put('/users/me/password', {
-          currentPassword: 'password123',
+          currentPassword: PASSWORD,
           newPassword: 'new-password1',
         })
         .expect(200);
@@ -280,12 +384,18 @@ describe('Privy API', () => {
       expect(found.body.contacts).toHaveLength(1);
     });
 
-    it('allows re-sending after a rejection', async () => {
+    it('allows re-sending after a rejection, but not at once', async () => {
       await api(bob).post('/contacts', { username: 'cat' }).expect(201);
       const [req] = (await api(cat).get('/friends/requests')).body;
       await api(cat).post('/friends/respond', {
         requestId: req.id,
         accept: false,
+      });
+      // asking again straight away is refused
+      await api(bob).post('/contacts', { username: 'cat' }).expect(400);
+      await prisma.friendRequest.updateMany({
+        where: { id: req.id },
+        data: { updatedAt: new Date(Date.now() - 25 * 3600_000) },
       });
       await api(bob).post('/contacts', { username: 'cat' }).expect(201);
     });
@@ -471,7 +581,7 @@ describe('Privy API', () => {
       await api(bob).post('/notifications/read', {}).expect(200);
       expect((await api(bob).get('/notifications')).body.unread).toBe(0);
       const sub = {
-        endpoint: 'https://push.example.com/abc',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
         p256dh: 'a',
         auth: 'b',
       };
@@ -485,7 +595,10 @@ describe('Privy API', () => {
     });
 
     it('deletes an account', async () => {
-      await api(cat).delete('/users').expect(200);
+      // it takes the password, not just a session
+      await api(cat).delete('/users').expect(400);
+      await api(cat).delete('/users', { password: 'wrong' }).expect(400);
+      await api(cat).delete('/users', { password: PASSWORD }).expect(200);
       await api(cat).get('/users/me').expect(401);
     });
   });
@@ -684,7 +797,7 @@ describe('Privy API', () => {
 
     it('lists a second device as missing until someone adds it', async () => {
       const login = await api()
-        .post('/auth/login', { email: mia.email, password: 'password123' })
+        .post('/auth/login', { email: mia.email, password: PASSWORD })
         .expect(200);
       miaPhone = { ...mia, token: login.body.accessToken };
       await enrol(miaPhone, 'phone', 'mia');
@@ -766,7 +879,7 @@ describe('Privy API', () => {
 
     it('relays a linking request only within one account', async () => {
       const login = await api()
-        .post('/auth/login', { email: mia.email, password: 'password123' })
+        .post('/auth/login', { email: mia.email, password: PASSWORD })
         .expect(200);
       const fresh = { ...mia, token: login.body.accessToken as string };
       const made = await api(fresh)
@@ -799,7 +912,7 @@ describe('Privy API', () => {
     it('tells the account when another device is added', async () => {
       await enrol(oz, 'oz2', 'oz');
       const login = await api()
-        .post('/auth/login', { email: oz.email, password: 'password123' })
+        .post('/auth/login', { email: oz.email, password: PASSWORD })
         .expect(200);
       await api({ ...oz, token: login.body.accessToken })
         .post('/mls/devices', {

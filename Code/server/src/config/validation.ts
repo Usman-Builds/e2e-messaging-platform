@@ -17,14 +17,27 @@ export const validationSchema: ObjectSchema<Record<string, unknown>> =
 
     JWT_SECRET: Joi.string()
       .required()
-      .when('NODE_ENV', { is: 'production', then: Joi.string().min(32) })
+      .when('NODE_ENV', {
+        is: 'production',
+        // the example file's placeholder is long enough to pass on length alone
+        then: Joi.string()
+          .min(32)
+          .pattern(/change-?me|example|secret-here/i, {
+            invert: true,
+          }),
+      })
       .messages({
         'string.min': 'JWT_SECRET needs at least 32 characters in production',
+        'string.pattern.invert.base':
+          'JWT_SECRET is still a placeholder: generate a random one',
         'string.empty': 'JWT_SECRET cannot be empty',
         'any.required': 'JWT_SECRET is required',
       }),
 
     JWT_EXPIRES_IN: Joi.string().default('1d'),
+
+    // optional: seals stored secrets; JWT_SECRET is used when it is missing
+    DATA_KEY: Joi.string().min(32).allow(''),
 
     // the CORS origin; guessing it in production would only break or widen it
     FRONTEND_URL: Joi.string()

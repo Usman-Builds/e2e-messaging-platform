@@ -10,8 +10,13 @@ import { hpke } from "../mls/conversation.ts";
 import { base64, copy, random, unbase64, utf8, type Bytes } from "../mls/encoding.ts";
 import type { AccountKey } from "../mls/identity.ts";
 
-/** Argon2id cost: memory in KiB, passes, lanes. */
-export const ARGON = { m: 19_456, t: 2, p: 1 };
+/**
+ * Argon2id cost: memory in KiB, passes, lanes. The server holds the sealed
+ * backup, so anyone who gets the database can guess passphrases offline; this
+ * is what each guess costs. A backup records its own cost, so ones made at the
+ * earlier 19 MiB, 2 passes still open.
+ */
+export const ARGON = { m: 65_536, t: 3, p: 1 };
 
 export const accountFromSecret = (secretKey: Bytes): AccountKey => ({
   secretKey,

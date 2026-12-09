@@ -56,7 +56,7 @@ async function account(name: string): Promise<Person> {
   const made = await http()<{ accessToken: string; user: { id: number } }>(
     "post",
     "/auth/register",
-    { name, email, password: "password123" },
+    { name, email, password: "river-lamp-42-cobalt" },
   );
   const request = http(made.accessToken);
   await request("post", "/users/username", { username });
@@ -94,7 +94,7 @@ const fresh = (person: Person, wrap?: (api: DeliveryApi) => DeliveryApi) =>
 async function secondDevice(person: Person) {
   const session = await http()<{ accessToken: string }>("post", "/auth/login", {
     email: person.email,
-    password: "password123",
+    password: "river-lamp-42-cobalt",
   });
   return client(
     person,
@@ -378,7 +378,7 @@ test("linking codes survive being typed back", () => {
 test("a trusted device links a new one and hands over history", async () => {
   const session = await http()<{ accessToken: string }>("post", "/auth/login", {
     email: ann.email,
-    password: "password123",
+    password: "river-lamp-42-cobalt",
   });
   const api = serverApi(http(session.accessToken));
   const published = (await api.identity()).identityKey!;
@@ -486,7 +486,7 @@ test("a key published in our name without us is noticed", async () => {
   // the old session was cut off, so read the log through a new one
   const session = await http()<{ accessToken: string }>("post", "/auth/login", {
     email: ida.email,
-    password: "password123",
+    password: "river-lamp-42-cobalt",
   });
   const api = serverApi(http(session.accessToken));
   const log = new KeyLog(first.vault, (from) => api.delivery.log(from));

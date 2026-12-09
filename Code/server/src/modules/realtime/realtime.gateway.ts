@@ -99,6 +99,12 @@ export class RealtimeGateway
 
   @SubscribeMessage('message:typing')
   typing(@ConnectedSocket() socket: Socket, @MessageBody() body: any) {
+    // typing is sent as often as keys are pressed; more than a few a second is noise
+    const now = Date.now();
+    if (now - (socket.data.typedAt ?? 0) < 300 && body?.typing) {
+      return { ok: true as const, data: undefined };
+    }
+    socket.data.typedAt = now;
     return this.respond(async () => {
       const userId: number = socket.data.user.id;
       const mine = await this.membership.require(userId, Number(body?.chatId));

@@ -33,7 +33,7 @@ Group calls: create a Realtime **SFU app** and set `CLOUDFLARE_SFU_APP_ID` and `
 2. Enter the values marked `sync: false`. `FRONTEND_URL` is the web service's address and `NEXT_PUBLIC_API_URL` the API's, both without a trailing slash.
 3. `NEXT_PUBLIC_*` values are built into the web app: redeploy it after changing one.
 
-The API checks its settings at start and refuses a `JWT_SECRET` under 32 characters or a missing `FRONTEND_URL`. Health check: `/health`.
+The API checks its settings at start and refuses a `JWT_SECRET` under 32 characters or left as the example placeholder, or a missing `FRONTEND_URL`. Two-factor secrets are stored sealed under a key derived from `JWT_SECRET`, or from `DATA_KEY` if you set one; changing either one makes them unreadable and those users must set up 2FA again, so set `DATA_KEY` once and keep it. Health check: `/health`.
 
 ## 5. Optional integrations
 
