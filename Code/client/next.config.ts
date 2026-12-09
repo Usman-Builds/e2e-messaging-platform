@@ -33,6 +33,9 @@ const nextConfig: NextConfig = {
   generateBuildId: async () =>
     process.env.BUILD_ID || process.env.RENDER_GIT_COMMIT || "local",
   images: {
+    // Images are loaded as they are: Cloudinary serves them already sized, and
+    // the optimizer endpoint would fetch from any Cloudinary account.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
